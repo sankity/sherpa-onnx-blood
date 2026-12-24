@@ -2,7 +2,8 @@
 
 Blood bindings for the sherpa-onnx C API, as a standalone mirror-path
 repository tracking the official `k2-fsa/sherpa-onnx` release tag `v2.0.4`
-(see `UPSTREAM_VERSION`).
+(see `UPSTREAM_VERSION`). Development history and commits live in the
+[`blood-api` branch of `sankity/sherpa-onnx`](https://github.com/sankity/sherpa-onnx/tree/blood-api).
 
 The layout deliberately mirrors upstream (`sherpa-onnx/blood/` at the repo
 root, alongside `blood-api-examples/`), so downstream Blood projects can
