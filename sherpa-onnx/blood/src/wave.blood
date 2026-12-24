@@ -1,0 +1,230 @@
+namespace sherpa_onnx
+
+/// Decoded mono waveform.
+pub struct Wave {
+    pub samples: Vec<f32>,
+    pub sample_rate: i32,
+}
+
+/// Decoded multi-channel waveform with one `Vec<f32>` per channel.
+pub struct MultiChannelWave {
+    pub channels: Vec<Vec<f32>>,
+    pub sample_rate: i32,
+}
+
+priv fn collect_wave(
+    move h: RawWaveHandle,
+    meta: RawWaveMeta,
+    err: Error,
+) -> Wave needs { Native } fails { Error } {
+    let n: u64 = if meta.num_samples < 0i32 { 0u64 } else { meta.num_samples.to_u64() }
+    let out: Vec<f32> = Vec.filled(n, 0.0f32)
+    let rc: i32 = Native.wave_copy_and_free(h, mut out.slice_mut(0, n))
+    let RawWaveHandle { raw } = h
+    let _ = raw
+    if meta.num_samples < 0i32 || rc != 1i32 {
+        fail err
+    }
+    Wave { samples: out, sample_rate: meta.sample_rate }
+}
+
+/// Read a mono 16-bit PCM WAVE file.
+pub fn read_wave(filename: str) -> Wave needs { Native } fails { Error } {
+    provide { std.mem.Arena } {
+        let c_path: std.ffi.CStr = try {
+            std.ffi.CStr.from_str(filename)?
+        } catch {
+            std.Malformed { .. } => fail Error.InvalidArgument,
+        }
+        let meta: RawWaveMeta = RawWaveMeta { sample_rate: 0i32, num_samples: 0i32 }
+        let h: RawWaveHandle = match Native.wave_read(c_path, mut meta) {
+            .Some(h) => h,
+            .None => fail Error.IoFailed,
+        }
+        collect_wave(move h, meta, Error.IoFailed)?
+    }
+}
+
+/// Read a mono 16-bit PCM WAVE file from in-memory bytes.
+pub fn read_wave_from_bytes(data: [u8]) -> Wave needs { Native } fails { Error } {
+    if data.len > std.i32.MAX.to_u64() {
+        fail Error.InvalidArgument
+    }
+    let meta: RawWaveMeta = RawWaveMeta { sample_rate: 0i32, num_samples: 0i32 }
+    let h: RawWaveHandle = match Native.wave_read_bytes(data, mut meta) {
+        .Some(h) => h,
+        .None => fail Error.DecodeFailed,
+    }
+    collect_wave(move h, meta, Error.DecodeFailed)?
+}
+
+/// Write mono samples to a 16-bit PCM WAVE file.
+pub fn write_wave(
+    samples: [f32],
+    sample_rate: i32,
+    filename: str,
+) needs { Native } fails { Error } {
+    if sample_rate <= 0i32 {
+        fail Error.InvalidArgument
+    }
+    if samples.len > std.i32.MAX.to_u64() {
+        fail Error.InvalidArgument
+    }
+    provide { std.mem.Arena } {
+        let c_path: std.ffi.CStr = try {
+            std.ffi.CStr.from_str(filename)?
+        } catch {
+            std.Malformed { .. } => fail Error.InvalidArgument,
+        }
+        let n: i32 = samples.len.to_i32()
+        let rc: i32 = if samples.len == 0u64 {
+            let dummy: Vec<f32> = Vec.filled(1, 0.0f32)
+            Native.write_wave(dummy.view_of(), 0i32, sample_rate, c_path)
+        } else {
+            Native.write_wave(samples, n, sample_rate, c_path)
+        }
+        if rc != 1i32 {
+            fail Error.IoFailed
+        }
+    }
+}
+
+/// Encode mono samples into a 16-bit PCM WAVE byte buffer.
+pub fn write_wave_to_bytes(
+    samples: [f32],
+    sample_rate: i32,
+) -> Vec<u8> needs { Native } fails { Error } {
+    if sample_rate <= 0i32 {
+        fail Error.InvalidArgument
+    }
+    if samples.len > std.i32.MAX.to_u64() {
+        fail Error.InvalidArgument
+    }
+    let n: i32 = samples.len.to_i32()
+    let size_i64: i64 = Native.wave_file_size(n)
+    if size_i64 <= 0i64 {
+        fail Error.IoFailed
+    }
+    let size: u64 = size_i64.to_u64()
+    let out: Vec<u8> = Vec.zeroed_u8(size)
+    if samples.len == 0u64 {
+        let dummy: Vec<f32> = Vec.filled(1, 0.0f32)
+        Native.write_wave_to_buffer(
+            dummy.view_of(),
+            0i32,
+            sample_rate,
+            mut out.slice_mut(0, size),
+        )
+    } else {
+        Native.write_wave_to_buffer(
+            samples,
+            n,
+            sample_rate,
+            mut out.slice_mut(0, size),
+        )
+    }
+    out
+}
+
+/// Read a multi-channel 16-bit PCM WAVE file.
+pub fn read_wave_multi_channel(filename: str) -> MultiChannelWave needs { Native } fails { Error } {
+    provide { std.mem.Arena } {
+        let c_path: std.ffi.CStr = try {
+            std.ffi.CStr.from_str(filename)?
+        } catch {
+            std.Malformed { .. } => fail Error.InvalidArgument,
+        }
+        let meta: RawMultiWaveMeta = RawMultiWaveMeta {
+            sample_rate: 0i32,
+            num_channels: 0i32,
+            num_samples: 0i32,
+        }
+        let h: RawMultiWaveHandle = match Native.wave_read_multi(c_path, mut meta) {
+            .Some(h) => h,
+            .None => fail Error.IoFailed,
+        }
+        if meta.num_channels <= 0i32 || meta.num_samples < 0i32 {
+            let empty: Vec<f32> = Vec.filled(0, 0.0f32)
+            let _ = Native.wave_copy_multi_and_free(h, mut empty.slice_mut(0, 0))
+            let RawMultiWaveHandle { raw } = h
+            let _ = raw
+            fail Error.IoFailed
+        }
+        let nc: u64 = meta.num_channels.to_u64()
+        let ns: u64 = meta.num_samples.to_u64()
+        let total: u64 = nc * ns
+        if total > 18446744073709551615u64 / 4u64 {
+            let empty: Vec<f32> = Vec.filled(0, 0.0f32)
+            let _ = Native.wave_copy_multi_and_free(h, mut empty.slice_mut(0, 0))
+            let RawMultiWaveHandle { raw } = h
+            let _ = raw
+            fail Error.DecodeFailed
+        }
+        let flat: Vec<f32> = Vec.filled(total, 0.0f32)
+        let rc: i32 = Native.wave_copy_multi_and_free(h, mut flat.slice_mut(0, total))
+        let RawMultiWaveHandle { raw } = h
+        let _ = raw
+        if rc != 1i32 {
+            fail Error.DecodeFailed
+        }
+        let channels: Vec<Vec<f32>> = Vec.with_capacity(nc)
+        for c in 0..nc {
+            let start: u64 = c * ns
+            channels.push(flat.slice(start, start + ns))
+        }
+        MultiChannelWave { channels, sample_rate: meta.sample_rate }
+    }
+}
+
+/// Write multi-channel samples to a 16-bit PCM WAVE file.
+pub fn write_wave_multi_channel(
+    channels: Vec<Vec<f32>>,
+    sample_rate: i32,
+    filename: str,
+) needs { Native } fails { Error } {
+    if sample_rate <= 0i32 {
+        fail Error.InvalidArgument
+    }
+    let nc: u64 = channels.len()
+    if nc == 0u64 || nc > std.i32.MAX.to_u64() {
+        fail Error.InvalidArgument
+    }
+    let ns: u64 = channels[0].len()
+    if ns > std.i32.MAX.to_u64() {
+        fail Error.InvalidArgument
+    }
+    for c in 1u64..nc {
+        if channels[c].len() != ns {
+            fail Error.InvalidArgument
+        }
+    }
+    let total: u64 = nc * ns
+    if total > 18446744073709551615u64 / 4u64 {
+        fail Error.InvalidArgument
+    }
+    let flat: Vec<f32> = Vec.filled(total, 0.0f32)
+    let pos: u64 = 0u64
+    for c in 0..nc {
+        for i in 0..ns {
+            flat.items[pos] = channels[c][i]
+            pos += 1u64
+        }
+    }
+    provide { std.mem.Arena } {
+        let c_path: std.ffi.CStr = try {
+            std.ffi.CStr.from_str(filename)?
+        } catch {
+            std.Malformed { .. } => fail Error.InvalidArgument,
+        }
+        let rc: i32 = Native.wave_write_multi(
+            flat.view_of(),
+            nc.to_i32(),
+            ns.to_i32(),
+            sample_rate,
+            c_path,
+        )
+        if rc != 1i32 {
+            fail Error.IoFailed
+        }
+    }
+}

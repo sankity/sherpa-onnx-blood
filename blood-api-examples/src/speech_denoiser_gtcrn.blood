@@ -1,0 +1,92 @@
+namespace blood_api_examples.speech_denoiser_gtcrn
+
+priv fn run() needs { std.sys.Stdio, sherpa_onnx.Native } fails { std.sys.IoError, sherpa_onnx.Error } {
+    let wave: sherpa_onnx.Wave = sherpa_onnx.read_wave("./inp_16k.wav")?
+
+    // Offline: denoise the whole waveform at once.
+    let offline_config: sherpa_onnx.OfflineSpeechDenoiserConfig =
+        sherpa_onnx.OfflineSpeechDenoiserConfig {
+            model: sherpa_onnx.OfflineSpeechDenoiserModelConfig {
+                gtcrn: sherpa_onnx.OfflineSpeechDenoiserGtcrnModelConfig {
+                    model: "./gtcrn_simple.onnx",
+                },
+            },
+        }
+    let offline: sherpa_onnx.OfflineSpeechDenoiser = sherpa_onnx.OfflineSpeechDenoiser.create(offline_config)?
+    defer sherpa_onnx.OfflineSpeechDenoiser.close(move offline)
+    let offline_rate: i32 = offline.sample_rate()
+    std.sys.Stdio.write_out("offline sample rate: $offline_rate\n")?
+    let offline_audio: sherpa_onnx.DenoisedAudio = offline.run(wave.samples.view_of(), wave.sample_rate)?
+    std.sys.Stdio.write_out("offline samples: ${offline_audio.samples.len()}\n")?
+    offline_audio.save("./enhanced-offline-gtcrn-blood.wav")?
+
+    // Online: stream in frame-shift chunks, then flush.
+    let online_config: sherpa_onnx.OnlineSpeechDenoiserConfig =
+        sherpa_onnx.OnlineSpeechDenoiserConfig {
+            model: sherpa_onnx.OfflineSpeechDenoiserModelConfig {
+                gtcrn: sherpa_onnx.OfflineSpeechDenoiserGtcrnModelConfig {
+                    model: "./gtcrn_simple.onnx",
+                },
+            },
+        }
+    let online: sherpa_onnx.OnlineSpeechDenoiser = sherpa_onnx.OnlineSpeechDenoiser.create(online_config)?
+    defer sherpa_onnx.OnlineSpeechDenoiser.close(move online)
+    let online_rate: i32 = online.sample_rate()
+    let shift: i32 = online.frame_shift_in_samples()
+    std.sys.Stdio.write_out(
+        "online sample rate: $online_rate\nframe shift: $shift\n",
+    )?
+    if shift <= 0i32 {
+        fail sherpa_onnx.Error.InvalidArgument
+    }
+
+    let samples: [f32] = wave.samples.view_of()
+    let total: u64 = samples.len()
+    let chunk: u64 = shift.to_u64()
+    let out: Vec<f32> = Vec.new()
+    let start: u64 = 0u64
+    while start < total {
+        let end: u64 = if start + chunk < total { start + chunk } else { total }
+        if online.run(samples[start..end], wave.sample_rate)? is .Some(audio) {
+            for i in 0..audio.samples.len() {
+                out.push(audio.samples[i])
+            }
+        }
+        start = end
+    }
+    if online.flush()? is .Some(audio) {
+        for i in 0..audio.samples.len() {
+            out.push(audio.samples[i])
+        }
+    }
+    std.sys.Stdio.write_out("online samples: ${out.len()}\n")?
+    sherpa_onnx.write_wave(out.view_of(), online_rate, "./enhanced-online-gtcrn-blood.wav")?
+    std.sys.Stdio.write_out(
+        "saved ./enhanced-offline-gtcrn-blood.wav and ./enhanced-online-gtcrn-blood.wav\n",
+    )?
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    provide { sherpa_onnx.Native } {
+        try {
+            run()?
+            0u8
+        } catch {
+            std.sys.IoError { .. } => {
+                std.sys.Stdio.eprintln("speech_denoiser_gtcrn: I/O error")
+                1u8
+            },
+            sherpa_onnx.Error.NullPointer
+            | sherpa_onnx.Error.InvalidArgument
+            | sherpa_onnx.Error.InvalidUtf8
+            | sherpa_onnx.Error.CreateFailed
+            | sherpa_onnx.Error.IoFailed
+            | sherpa_onnx.Error.DecodeFailed
+            | sherpa_onnx.Error.BufferTooSmall
+            | sherpa_onnx.Error.FeatureDisabled => {
+                std.sys.Stdio.eprintln("speech_denoiser_gtcrn: denoising failed")
+                1u8
+            },
+        }
+    }
+}

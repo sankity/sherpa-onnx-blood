@@ -1,0 +1,131 @@
+namespace sherpa_onnx
+
+/// Zipformer audio-tagging model configuration.
+pub struct OfflineZipformerAudioTaggingModelConfig {
+    pub model: str = ""
+}
+
+/// Audio-tagging model configuration.
+pub struct AudioTaggingModelConfig {
+    pub zipformer: OfflineZipformerAudioTaggingModelConfig = OfflineZipformerAudioTaggingModelConfig {}
+    pub ced: str = ""
+    pub num_threads: i32 = 1i32
+    pub debug: bool = false
+    pub provider: str = "cpu"
+}
+
+/// Top-level configuration for an audio tagger.
+pub struct AudioTaggingConfig {
+    pub model: AudioTaggingModelConfig = AudioTaggingModelConfig {}
+    pub labels: str = ""
+    pub top_k: i32 = 5i32
+}
+
+/// One audio-tagging prediction.
+pub struct AudioEvent {
+    pub name: str
+    pub index: i32
+    pub prob: f32
+}
+
+/// Audio tagger.
+@repr(transparent)
+pub linear struct AudioTagging {
+    priv raw: u64,
+}
+
+/// Create an audio tagger from `config`.
+pub fn AudioTagging.create(
+    config: AudioTaggingConfig,
+) -> AudioTagging needs { Native } fails { Error } {
+    provide { std.mem.Arena } {
+        let raw: RawAudioTaggingConfig = RawAudioTaggingConfig {
+            model: RawAudioTaggingModelConfig {
+                zipformer: RawOfflineZipformerAudioTaggingModelConfig {
+                    model: to_cstr_ptr(config.model.zipformer.model)?,
+                },
+                ced: to_cstr_ptr(config.model.ced)?,
+                num_threads: config.model.num_threads,
+                debug: if config.model.debug { 1i32 } else { 0i32 },
+                provider: to_cstr_ptr(config.model.provider)?,
+            },
+            labels: to_cstr_ptr(config.labels)?,
+            top_k: config.top_k,
+        }
+        match Native.create_audio_tagging(raw) {
+            .Some(t) => t,
+            .None => fail Error.CreateFailed,
+        }
+    }
+}
+
+/// Create one empty offline stream for the tagger.
+pub fn AudioTagging.create_stream(
+    tagger: AudioTagging,
+) -> OfflineStream needs { Native } fails { Error } {
+    match Native.audio_tagging_create_stream(tagger) {
+        .Some(s) => s,
+        .None => fail Error.CreateFailed,
+    }
+}
+
+/// Run tagging on a stream and return the top events.
+pub fn AudioTagging.compute(
+    tagger: AudioTagging,
+    stream: OfflineStream,
+    top_k: i32,
+) -> Vec<AudioEvent> needs { Native } fails { Error } {
+    if top_k == 0i32 || top_k < -1i32 {
+        fail Error.InvalidArgument
+    }
+    let count: u64 = 0u64
+    let events: RawAudioEventsHandle =
+        match Native.audio_tagging_compute(tagger, stream, top_k, mut count) {
+            .Some(h) => h,
+            .None => fail Error.DecodeFailed,
+        }
+    let out: Vec<AudioEvent> = Vec.with_capacity(count)
+    let bad_utf8: bool = false
+    let null_entry: bool = false
+    let i: u64 = 0u64
+    while i < count {
+        let index: i32 = 0i32
+        let prob: f32 = 0.0f32
+        match Native.audio_events_get(events, i, count, mut index, mut prob) {
+            .Some(c) => {
+                let name: str = try {
+                    c.to_str()?
+                } catch {
+                    std.Malformed { .. } => {
+                        bad_utf8 = true
+                        ""
+                    },
+                }
+                if !bad_utf8 {
+                    out.push(AudioEvent { name: name, index: index, prob: prob })
+                }
+            },
+            .None => {
+                null_entry = true
+            },
+        }
+        i += 1u64
+    }
+    Native.audio_tagging_free_results(events)
+    let RawAudioEventsHandle { raw } = events
+    let _ = raw
+    if null_entry {
+        fail Error.DecodeFailed
+    }
+    if bad_utf8 {
+        fail Error.InvalidUtf8
+    }
+    out
+}
+
+/// Destroy an audio tagger.
+pub fn AudioTagging.close(move tagger: AudioTagging) needs { Native } {
+    Native.destroy_audio_tagging(tagger)
+    let AudioTagging { raw } = tagger
+    let _ = raw
+}

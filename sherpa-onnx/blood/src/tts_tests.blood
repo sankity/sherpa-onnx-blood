@@ -1,0 +1,271 @@
+namespace sherpa_onnx
+
+test "tts: raw config layout matches native ABI sizes" {
+    provide { Native } {
+        assert std.mem.size_of<RawOfflineTtsConfig>() == Native.tts_config_sizeof()
+        assert std.mem.size_of<RawOfflineTtsModelConfig>() == Native.tts_model_config_sizeof()
+        assert std.mem.size_of<RawGenerationMeta>() == 20u64
+        assert std.mem.size_of<RawWaveMeta>() == 8u64
+    }
+}
+
+test "tts: config defaults match the C API defaults" {
+    provide { Native } {
+        assert Native.tts_config_sizeof() > 0u64
+        let cfg: OfflineTtsConfig = OfflineTtsConfig {}
+
+        assert cfg.rule_fsts == ""
+        assert cfg.max_num_sentences == 1i32
+        assert cfg.rule_fars == ""
+        assert cfg.silence_scale == 0.2f32
+
+        assert cfg.model.num_threads == 1i32
+        assert !cfg.model.debug
+        assert cfg.model.provider == "cpu"
+
+        assert cfg.model.vits.model == ""
+        assert cfg.model.vits.lexicon == ""
+        assert cfg.model.vits.tokens == ""
+        assert cfg.model.vits.data_dir == ""
+        assert cfg.model.vits.noise_scale == 0.667f32
+        assert cfg.model.vits.noise_scale_w == 0.8f32
+        assert cfg.model.vits.length_scale == 1.0f32
+        assert cfg.model.vits.dict_dir == ""
+
+        assert cfg.model.matcha.acoustic_model == ""
+        assert cfg.model.matcha.vocoder == ""
+        assert cfg.model.matcha.lexicon == ""
+        assert cfg.model.matcha.tokens == ""
+        assert cfg.model.matcha.data_dir == ""
+        assert cfg.model.matcha.noise_scale == 0.667f32
+        assert cfg.model.matcha.length_scale == 1.0f32
+        assert cfg.model.matcha.dict_dir == ""
+
+        assert cfg.model.kokoro.model == ""
+        assert cfg.model.kokoro.voices == ""
+        assert cfg.model.kokoro.tokens == ""
+        assert cfg.model.kokoro.data_dir == ""
+        assert cfg.model.kokoro.length_scale == 1.0f32
+        assert cfg.model.kokoro.dict_dir == ""
+        assert cfg.model.kokoro.lexicon == ""
+        assert cfg.model.kokoro.lang == ""
+
+        assert cfg.model.kitten.model == ""
+        assert cfg.model.kitten.voices == ""
+        assert cfg.model.kitten.tokens == ""
+        assert cfg.model.kitten.data_dir == ""
+        assert cfg.model.kitten.length_scale == 1.0f32
+        assert cfg.model.kitten.lexicon == ""
+
+        assert cfg.model.zipvoice.tokens == ""
+        assert cfg.model.zipvoice.encoder == ""
+        assert cfg.model.zipvoice.decoder == ""
+        assert cfg.model.zipvoice.vocoder == ""
+        assert cfg.model.zipvoice.data_dir == ""
+        assert cfg.model.zipvoice.lexicon == ""
+        assert cfg.model.zipvoice.feat_scale == 0.1f32
+        assert cfg.model.zipvoice.t_shift == 0.5f32
+        assert cfg.model.zipvoice.target_rms == 0.1f32
+        assert cfg.model.zipvoice.guidance_scale == 1.0f32
+
+        assert cfg.model.pocket.lm_flow == ""
+        assert cfg.model.pocket.lm_main == ""
+        assert cfg.model.pocket.encoder == ""
+        assert cfg.model.pocket.decoder == ""
+        assert cfg.model.pocket.text_conditioner == ""
+        assert cfg.model.pocket.vocab_json == ""
+        assert cfg.model.pocket.token_scores_json == ""
+        assert cfg.model.pocket.voice_embedding_cache_capacity == 50i32
+
+        assert cfg.model.supertonic.duration_predictor == ""
+        assert cfg.model.supertonic.text_encoder == ""
+        assert cfg.model.supertonic.vector_estimator == ""
+        assert cfg.model.supertonic.vocoder == ""
+        assert cfg.model.supertonic.tts_json == ""
+        assert cfg.model.supertonic.unicode_indexer == ""
+        assert cfg.model.supertonic.voice_style == ""
+
+        let gen: GenerationConfig = GenerationConfig {}
+        assert gen.silence_scale == 0.2f32
+        assert gen.speed == 1.0f32
+        assert gen.sid == 0i32
+        assert gen.reference_audio.len() == 0u64
+        assert gen.reference_sample_rate == 0i32
+        assert gen.reference_text == ""
+        assert gen.num_steps == 5i32
+        assert gen.extra == ""
+        assert gen.phoneme_codepoints.len() == 0u64
+        assert gen.tokens.len() == 0u64
+    }
+}
+
+// `blood test` only stages the native library for tests that call into FFI,
+// so each validate test touches one Native symbol before running.
+test "tts: validate rejects empty inner phoneme sentence" {
+    provide { Native } {
+        assert Native.tts_config_sizeof() > 0u64
+        let sentence: Vec<i32> = Vec.new()
+        let cps: Vec<Vec<i32>> = Vec.new()
+        cps.push(move sentence)
+        let cfg: GenerationConfig = GenerationConfig { phoneme_codepoints: cps }
+        let err: Error = try {
+            validate_generation_config(cfg)?
+            Error.NullPointer
+        } catch {
+            e => e,
+        }
+        assert err == Error.InvalidArgument
+    }
+}
+
+test "tts: validate rejects empty inner token sentence" {
+    provide { Native } {
+        assert Native.tts_config_sizeof() > 0u64
+        let sentence: Vec<str> = Vec.new()
+        let tokens: Vec<Vec<str>> = Vec.new()
+        tokens.push(move sentence)
+        let cfg: GenerationConfig = GenerationConfig { tokens: tokens }
+        let err: Error = try {
+            validate_generation_config(cfg)?
+            Error.NullPointer
+        } catch {
+            e => e,
+        }
+        assert err == Error.InvalidArgument
+    }
+}
+
+test "tts: validate rejects non-finite speed and silence_scale" {
+    provide { Native } {
+        assert Native.tts_config_sizeof() > 0u64
+        let nan_speed: GenerationConfig = GenerationConfig { speed: std.f32.NAN }
+        let err_nan: Error = try {
+            validate_generation_config(nan_speed)?
+            Error.NullPointer
+        } catch {
+            e => e,
+        }
+        assert err_nan == Error.InvalidArgument
+
+        let inf_speed: GenerationConfig = GenerationConfig { speed: std.f32.INFINITY }
+        let err_inf: Error = try {
+            validate_generation_config(inf_speed)?
+            Error.NullPointer
+        } catch {
+            e => e,
+        }
+        assert err_inf == Error.InvalidArgument
+
+        let neg_inf_silence: GenerationConfig = GenerationConfig {
+            silence_scale: std.f32.NEG_INFINITY,
+        }
+        let err_silence: Error = try {
+            validate_generation_config(neg_inf_silence)?
+            Error.NullPointer
+        } catch {
+            e => e,
+        }
+        assert err_silence == Error.InvalidArgument
+    }
+}
+
+test "tts: validate rejects negative num_steps and reference_sample_rate" {
+    provide { Native } {
+        assert Native.tts_config_sizeof() > 0u64
+        let neg_steps: GenerationConfig = GenerationConfig { num_steps: -1i32 }
+        let err_steps: Error = try {
+            validate_generation_config(neg_steps)?
+            Error.NullPointer
+        } catch {
+            e => e,
+        }
+        assert err_steps == Error.InvalidArgument
+
+        let neg_rate: GenerationConfig = GenerationConfig {
+            reference_sample_rate: -1i32,
+        }
+        let err_rate: Error = try {
+            validate_generation_config(neg_rate)?
+            Error.NullPointer
+        } catch {
+            e => e,
+        }
+        assert err_rate == Error.InvalidArgument
+    }
+}
+
+test "tts: validate accepts valid codepoint and token configs" {
+    provide { Native } {
+        assert Native.tts_config_sizeof() > 0u64
+        let cp_sentence: Vec<i32> = Vec.new()
+        cp_sentence.push(65i32)
+        let cps: Vec<Vec<i32>> = Vec.new()
+        cps.push(move cp_sentence)
+        let cp_cfg: GenerationConfig = GenerationConfig { phoneme_codepoints: cps }
+        validate_generation_config(cp_cfg)?
+
+        let tok_sentence: Vec<str> = Vec.new()
+        tok_sentence.push("a")
+        let tokens: Vec<Vec<str>> = Vec.new()
+        tokens.push(move tok_sentence)
+        let tok_cfg: GenerationConfig = GenerationConfig { tokens: tokens }
+        validate_generation_config(tok_cfg)?
+    }
+}
+
+test "tts: embedded NUL model path fails with InvalidArgument" {
+    provide { Native } {
+        let cfg: OfflineTtsConfig = OfflineTtsConfig {
+            model: OfflineTtsModelConfig {
+                vits: OfflineTtsVitsModelConfig { model: "bad\0path" },
+            },
+        }
+        let err: Error = try {
+            let t: OfflineTts = OfflineTts.create(cfg)?
+            OfflineTts.close(move t)
+            Error.NullPointer
+        } catch {
+            e => e,
+        }
+        assert err == Error.InvalidArgument
+    }
+}
+
+test "tts: empty config fails engine creation" {
+    provide { Native } {
+        let cfg: OfflineTtsConfig = OfflineTtsConfig {}
+        let err: Error = try {
+            let t: OfflineTts = OfflineTts.create(cfg)?
+            OfflineTts.close(move t)
+            Error.NullPointer
+        } catch {
+            e => e,
+        }
+        assert err == Error.CreateFailed
+    }
+}
+
+test "tts: phoneme_codepoints and tokens are mutually exclusive" {
+    provide { Native } {
+        assert Native.tts_config_sizeof() > 0u64
+        let cps_sentence: Vec<i32> = Vec.new()
+        cps_sentence.push(65i32)
+        let cps: Vec<Vec<i32>> = Vec.new()
+        cps.push(move cps_sentence)
+        let tokens_sentence: Vec<str> = Vec.new()
+        tokens_sentence.push("a")
+        let tokens: Vec<Vec<str>> = Vec.new()
+        tokens.push(move tokens_sentence)
+        let cfg: GenerationConfig = GenerationConfig {
+            phoneme_codepoints: cps,
+            tokens: tokens,
+        }
+        let err: Error = try {
+            validate_generation_config(cfg)?
+            Error.NullPointer
+        } catch {
+            e => e,
+        }
+        assert err == Error.InvalidArgument
+    }
+}

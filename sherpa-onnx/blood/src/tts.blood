@@ -1,0 +1,465 @@
+namespace sherpa_onnx
+
+/// VITS model configuration.
+pub struct OfflineTtsVitsModelConfig {
+    pub model: str = ""
+    pub lexicon: str = ""
+    pub tokens: str = ""
+    pub data_dir: str = ""
+    pub noise_scale: f32 = 0.667f32
+    pub noise_scale_w: f32 = 0.8f32
+    pub length_scale: f32 = 1.0f32
+    pub dict_dir: str = ""
+}
+
+/// Matcha model configuration.
+pub struct OfflineTtsMatchaModelConfig {
+    pub acoustic_model: str = ""
+    pub vocoder: str = ""
+    pub lexicon: str = ""
+    pub tokens: str = ""
+    pub data_dir: str = ""
+    pub noise_scale: f32 = 0.667f32
+    pub length_scale: f32 = 1.0f32
+    pub dict_dir: str = ""
+}
+
+/// Kokoro model configuration.
+pub struct OfflineTtsKokoroModelConfig {
+    pub model: str = ""
+    pub voices: str = ""
+    pub tokens: str = ""
+    pub data_dir: str = ""
+    pub length_scale: f32 = 1.0f32
+    pub dict_dir: str = ""
+    pub lexicon: str = ""
+    pub lang: str = ""
+}
+
+/// Kitten model configuration.
+pub struct OfflineTtsKittenModelConfig {
+    pub model: str = ""
+    pub voices: str = ""
+    pub tokens: str = ""
+    pub data_dir: str = ""
+    pub length_scale: f32 = 1.0f32
+    pub lexicon: str = ""
+}
+
+/// ZipVoice model configuration.
+pub struct OfflineTtsZipvoiceModelConfig {
+    pub tokens: str = ""
+    pub encoder: str = ""
+    pub decoder: str = ""
+    pub vocoder: str = ""
+    pub data_dir: str = ""
+    pub lexicon: str = ""
+    pub feat_scale: f32 = 0.1f32
+    pub t_shift: f32 = 0.5f32
+    pub target_rms: f32 = 0.1f32
+    pub guidance_scale: f32 = 1.0f32
+}
+
+/// Pocket TTS model configuration.
+pub struct OfflineTtsPocketModelConfig {
+    pub lm_flow: str = ""
+    pub lm_main: str = ""
+    pub encoder: str = ""
+    pub decoder: str = ""
+    pub text_conditioner: str = ""
+    pub vocab_json: str = ""
+    pub token_scores_json: str = ""
+    pub voice_embedding_cache_capacity: i32 = 50i32
+}
+
+/// Supertonic model configuration.
+pub struct OfflineTtsSupertonicModelConfig {
+    pub duration_predictor: str = ""
+    pub text_encoder: str = ""
+    pub vector_estimator: str = ""
+    pub vocoder: str = ""
+    pub tts_json: str = ""
+    pub unicode_indexer: str = ""
+    pub voice_style: str = ""
+}
+
+/// Model configuration shared by offline TTS engines.
+pub struct OfflineTtsModelConfig {
+    pub vits: OfflineTtsVitsModelConfig = OfflineTtsVitsModelConfig {}
+    pub num_threads: i32 = 1i32
+    pub debug: bool = false
+    pub provider: str = "cpu"
+    pub matcha: OfflineTtsMatchaModelConfig = OfflineTtsMatchaModelConfig {}
+    pub kokoro: OfflineTtsKokoroModelConfig = OfflineTtsKokoroModelConfig {}
+    pub kitten: OfflineTtsKittenModelConfig = OfflineTtsKittenModelConfig {}
+    pub zipvoice: OfflineTtsZipvoiceModelConfig = OfflineTtsZipvoiceModelConfig {}
+    pub pocket: OfflineTtsPocketModelConfig = OfflineTtsPocketModelConfig {}
+    pub supertonic: OfflineTtsSupertonicModelConfig = OfflineTtsSupertonicModelConfig {}
+}
+
+/// Top-level configuration for an offline TTS engine.
+pub struct OfflineTtsConfig {
+    pub model: OfflineTtsModelConfig = OfflineTtsModelConfig {}
+    pub rule_fsts: str = ""
+    pub max_num_sentences: i32 = 1i32
+    pub rule_fars: str = ""
+    pub silence_scale: f32 = 0.2f32
+}
+
+/// Per-request generation parameters for `OfflineTts.generate_with_config`.
+pub struct GenerationConfig {
+    pub silence_scale: f32 = 0.2f32
+    pub speed: f32 = 1.0f32
+    pub sid: i32 = 0i32
+    pub reference_audio: Vec<f32> = []
+    pub reference_sample_rate: i32 = 0i32
+    pub reference_text: str = ""
+    pub num_steps: i32 = 5i32
+    pub extra: str = ""
+    pub phoneme_codepoints: Vec<Vec<i32>> = []
+    pub tokens: Vec<Vec<str>> = []
+}
+
+/// Generated mono audio.
+pub struct GeneratedAudio {
+    pub samples: Vec<f32>
+    pub sample_rate: i32
+}
+
+/// Save generated audio to a 16-bit PCM WAVE file.
+pub fn GeneratedAudio.save(
+    audio: GeneratedAudio,
+    filename: str,
+) needs { Native } fails { Error } {
+    write_wave(audio.samples.view_of(), audio.sample_rate, filename)?
+}
+
+/// Offline text-to-speech engine.
+@repr(transparent)
+pub linear struct OfflineTts {
+    priv raw: u64,
+}
+
+priv fn raw_tts_model_config(
+    cfg: OfflineTtsModelConfig,
+) -> RawOfflineTtsModelConfig needs { std.mem.Arena } fails { Error } {
+    RawOfflineTtsModelConfig {
+        vits: RawOfflineTtsVitsModelConfig {
+            model: to_cstr_ptr(cfg.vits.model)?,
+            lexicon: to_cstr_ptr(cfg.vits.lexicon)?,
+            tokens: to_cstr_ptr(cfg.vits.tokens)?,
+            data_dir: to_cstr_ptr(cfg.vits.data_dir)?,
+            noise_scale: cfg.vits.noise_scale,
+            noise_scale_w: cfg.vits.noise_scale_w,
+            length_scale: cfg.vits.length_scale,
+            dict_dir: to_cstr_ptr(cfg.vits.dict_dir)?,
+        },
+        num_threads: cfg.num_threads,
+        debug: if cfg.debug { 1i32 } else { 0i32 },
+        provider: to_cstr_ptr(cfg.provider)?,
+        matcha: RawOfflineTtsMatchaModelConfig {
+            acoustic_model: to_cstr_ptr(cfg.matcha.acoustic_model)?,
+            vocoder: to_cstr_ptr(cfg.matcha.vocoder)?,
+            lexicon: to_cstr_ptr(cfg.matcha.lexicon)?,
+            tokens: to_cstr_ptr(cfg.matcha.tokens)?,
+            data_dir: to_cstr_ptr(cfg.matcha.data_dir)?,
+            noise_scale: cfg.matcha.noise_scale,
+            length_scale: cfg.matcha.length_scale,
+            dict_dir: to_cstr_ptr(cfg.matcha.dict_dir)?,
+        },
+        kokoro: RawOfflineTtsKokoroModelConfig {
+            model: to_cstr_ptr(cfg.kokoro.model)?,
+            voices: to_cstr_ptr(cfg.kokoro.voices)?,
+            tokens: to_cstr_ptr(cfg.kokoro.tokens)?,
+            data_dir: to_cstr_ptr(cfg.kokoro.data_dir)?,
+            length_scale: cfg.kokoro.length_scale,
+            dict_dir: to_cstr_ptr(cfg.kokoro.dict_dir)?,
+            lexicon: to_cstr_ptr(cfg.kokoro.lexicon)?,
+            lang: to_cstr_ptr(cfg.kokoro.lang)?,
+        },
+        kitten: RawOfflineTtsKittenModelConfig {
+            model: to_cstr_ptr(cfg.kitten.model)?,
+            voices: to_cstr_ptr(cfg.kitten.voices)?,
+            tokens: to_cstr_ptr(cfg.kitten.tokens)?,
+            data_dir: to_cstr_ptr(cfg.kitten.data_dir)?,
+            length_scale: cfg.kitten.length_scale,
+            lexicon: to_cstr_ptr(cfg.kitten.lexicon)?,
+        },
+        zipvoice: RawOfflineTtsZipvoiceModelConfig {
+            tokens: to_cstr_ptr(cfg.zipvoice.tokens)?,
+            encoder: to_cstr_ptr(cfg.zipvoice.encoder)?,
+            decoder: to_cstr_ptr(cfg.zipvoice.decoder)?,
+            vocoder: to_cstr_ptr(cfg.zipvoice.vocoder)?,
+            data_dir: to_cstr_ptr(cfg.zipvoice.data_dir)?,
+            lexicon: to_cstr_ptr(cfg.zipvoice.lexicon)?,
+            feat_scale: cfg.zipvoice.feat_scale,
+            t_shift: cfg.zipvoice.t_shift,
+            target_rms: cfg.zipvoice.target_rms,
+            guidance_scale: cfg.zipvoice.guidance_scale,
+        },
+        pocket: RawOfflineTtsPocketModelConfig {
+            lm_flow: to_cstr_ptr(cfg.pocket.lm_flow)?,
+            lm_main: to_cstr_ptr(cfg.pocket.lm_main)?,
+            encoder: to_cstr_ptr(cfg.pocket.encoder)?,
+            decoder: to_cstr_ptr(cfg.pocket.decoder)?,
+            text_conditioner: to_cstr_ptr(cfg.pocket.text_conditioner)?,
+            vocab_json: to_cstr_ptr(cfg.pocket.vocab_json)?,
+            token_scores_json: to_cstr_ptr(cfg.pocket.token_scores_json)?,
+            voice_embedding_cache_capacity: cfg.pocket.voice_embedding_cache_capacity,
+        },
+        supertonic: RawOfflineTtsSupertonicModelConfig {
+            duration_predictor: to_cstr_ptr(cfg.supertonic.duration_predictor)?,
+            text_encoder: to_cstr_ptr(cfg.supertonic.text_encoder)?,
+            vector_estimator: to_cstr_ptr(cfg.supertonic.vector_estimator)?,
+            vocoder: to_cstr_ptr(cfg.supertonic.vocoder)?,
+            tts_json: to_cstr_ptr(cfg.supertonic.tts_json)?,
+            unicode_indexer: to_cstr_ptr(cfg.supertonic.unicode_indexer)?,
+            voice_style: to_cstr_ptr(cfg.supertonic.voice_style)?,
+        },
+    }
+}
+
+priv fn raw_tts_config(
+    cfg: OfflineTtsConfig,
+) -> RawOfflineTtsConfig needs { std.mem.Arena } fails { Error } {
+    RawOfflineTtsConfig {
+        model: raw_tts_model_config(cfg.model)?,
+        rule_fsts: to_cstr_ptr(cfg.rule_fsts)?,
+        max_num_sentences: cfg.max_num_sentences,
+        rule_fars: to_cstr_ptr(cfg.rule_fars)?,
+        silence_scale: cfg.silence_scale,
+    }
+}
+
+priv fn validate_generation_config(config: GenerationConfig) fails { Error } {
+    if config.phoneme_codepoints.len() > 0u64 && config.tokens.len() > 0u64 {
+        fail Error.InvalidArgument
+    }
+    if !std.f32.is_finite(config.silence_scale) ||
+        !std.f32.is_finite(config.speed) ||
+        config.num_steps < 0i32 ||
+        config.reference_sample_rate < 0i32 {
+        fail Error.InvalidArgument
+    }
+    if config.reference_audio.len() > std.i32.MAX.to_u64() ||
+        config.phoneme_codepoints.len() > std.i32.MAX.to_u64() ||
+        config.tokens.len() > std.i32.MAX.to_u64() {
+        fail Error.InvalidArgument
+    }
+    for sentence in config.phoneme_codepoints {
+        if sentence.len() == 0u64 {
+            fail Error.InvalidArgument
+        }
+    }
+    for sentence in config.tokens {
+        if sentence.len() == 0u64 {
+            fail Error.InvalidArgument
+        }
+    }
+}
+
+priv fn flatten_codepoints(
+    sentences: Vec<Vec<i32>>,
+) -> (Vec<i32>, Vec<i32>) fails { Error } {
+    let flat: Vec<i32> = Vec.new()
+    let lens: Vec<i32> = Vec.new()
+    for sentence in sentences {
+        let n: u64 = sentence.len()
+        if n > std.i32.MAX.to_u64() ||
+            flat.len() + n > std.i32.MAX.to_u64() {
+            fail Error.InvalidArgument
+        }
+        lens.push(n.to_i32())
+        for cp in sentence {
+            flat.push(cp)
+        }
+    }
+    (flat, lens)
+}
+
+priv fn flatten_tokens(
+    sentences: Vec<Vec<str>>,
+) -> (Vec<u64>, Vec<i32>) needs { std.mem.Arena } fails { Error } {
+    let flat: Vec<u64> = Vec.new()
+    let lens: Vec<i32> = Vec.new()
+    for sentence in sentences {
+        let n: u64 = sentence.len()
+        if n > std.i32.MAX.to_u64() ||
+            flat.len() + n > std.i32.MAX.to_u64() {
+            fail Error.InvalidArgument
+        }
+        lens.push(n.to_i32())
+        for tok in sentence {
+            flat.push(to_cstr_ptr(tok)?)
+        }
+    }
+    (flat, lens)
+}
+
+priv fn collect_generated_audio(
+    move h: RawGeneratedAudioHandle,
+    meta: RawWaveMeta,
+) -> GeneratedAudio needs { Native } fails { Error } {
+    let n: u64 = if meta.num_samples < 0i32 { 0u64 } else { meta.num_samples.to_u64() }
+    let out: Vec<f32> = Vec.filled(n, 0.0f32)
+    let rc: i32 = Native.generated_audio_copy_and_free(h, mut out.slice_mut(0u64, n))
+    let RawGeneratedAudioHandle { raw } = h
+    let _ = raw
+    if meta.num_samples < 0i32 || rc != 1i32 {
+        fail Error.DecodeFailed
+    }
+    GeneratedAudio { samples: out, sample_rate: meta.sample_rate }
+}
+
+/// Create an offline TTS engine from `config`.
+pub fn OfflineTts.create(
+    config: OfflineTtsConfig,
+) -> OfflineTts needs { Native } fails { Error } {
+    provide { std.mem.Arena } {
+        let raw: RawOfflineTtsConfig = raw_tts_config(config)?
+        match Native.create_tts(raw) {
+            .Some(t) => t,
+            .None => fail Error.CreateFailed,
+        }
+    }
+}
+
+/// Return the output sample rate in Hz.
+pub fn OfflineTts.sample_rate(tts: OfflineTts) -> i32 needs { Native } {
+    Native.offline_tts_sample_rate(tts)
+}
+
+/// Return the number of built-in speakers reported by the model.
+pub fn OfflineTts.num_speakers(tts: OfflineTts) -> i32 needs { Native } {
+    Native.offline_tts_num_speakers(tts)
+}
+
+/// Return the language/voice of the model, or an empty string when unavailable.
+pub fn OfflineTts.lang(tts: OfflineTts) -> str needs { Native } fails { Error } {
+    let c: std.ffi.CStr = match Native.offline_tts_lang(tts) {
+        .Some(c) => c,
+        .None => fail Error.NullPointer,
+    }
+    defer Native.destroy_offline_tts_lang(c)
+    try {
+        c.to_str()?
+    } catch {
+        std.Malformed { .. } => fail Error.InvalidUtf8,
+    }
+}
+
+/// Generate audio for `text` with a speaker ID and speed.
+pub fn OfflineTts.generate(
+    tts: OfflineTts,
+    text: str,
+    sid: i32,
+    speed: f32,
+) -> GeneratedAudio needs { Native } fails { Error } {
+    let config: GenerationConfig = GenerationConfig {
+        sid: sid,
+        speed: speed,
+    }
+    tts.generate_with_config(text, config)?
+}
+
+/// Generate audio for `text` with advanced generation options.
+pub fn OfflineTts.generate_with_config(
+    tts: OfflineTts,
+    text: str,
+    config: GenerationConfig,
+) -> GeneratedAudio needs { Native } fails { Error } {
+    validate_generation_config(config)?
+    let (flat_cp, cp_lens) = flatten_codepoints(config.phoneme_codepoints)?
+    provide { std.mem.Arena } {
+        let c_text: std.ffi.CStr = to_cstr(text)?
+        let c_ref_text: std.ffi.CStr = to_cstr(config.reference_text)?
+        let c_extra: std.ffi.CStr = to_cstr(config.extra)?
+        let (flat_tok_ptrs, tok_lens) = flatten_tokens(config.tokens)?
+        let meta: RawGenerationMeta = RawGenerationMeta {
+            silence_scale: config.silence_scale,
+            speed: config.speed,
+            sid: config.sid,
+            reference_sample_rate: config.reference_sample_rate,
+            num_steps: config.num_steps,
+        }
+        let out_meta: RawWaveMeta = RawWaveMeta {
+            sample_rate: 0i32,
+            num_samples: 0i32,
+        }
+        let h: RawGeneratedAudioHandle = match Native.tts_generate(
+            tts,
+            c_text,
+            meta,
+            c_ref_text,
+            c_extra,
+            config.reference_audio.view_of(),
+            flat_cp.view_of(),
+            cp_lens.view_of(),
+            flat_tok_ptrs.view_of(),
+            tok_lens.view_of(),
+            mut out_meta,
+        ) {
+            .Some(h) => h,
+            .None => fail Error.DecodeFailed,
+        }
+        collect_generated_audio(move h, out_meta)?
+    }
+}
+
+/// Generate audio while receiving each generated chunk and progress in `[0, 1]`.
+/// Returning `false` from `on_chunk` stops generation early.
+pub fn OfflineTts.generate_with_progress(
+    tts: OfflineTts,
+    text: str,
+    config: GenerationConfig,
+    on_chunk: ([f32], f32) -> bool,
+) -> GeneratedAudio needs { Native } fails { Error } {
+    validate_generation_config(config)?
+    let (flat_cp, cp_lens) = flatten_codepoints(config.phoneme_codepoints)?
+    provide { std.mem.Arena } {
+        let c_text: std.ffi.CStr = to_cstr(text)?
+        let c_ref_text: std.ffi.CStr = to_cstr(config.reference_text)?
+        let c_extra: std.ffi.CStr = to_cstr(config.extra)?
+        let (flat_tok_ptrs, tok_lens) = flatten_tokens(config.tokens)?
+        let meta: RawGenerationMeta = RawGenerationMeta {
+            silence_scale: config.silence_scale,
+            speed: config.speed,
+            sid: config.sid,
+            reference_sample_rate: config.reference_sample_rate,
+            num_steps: config.num_steps,
+        }
+        let out_meta: RawWaveMeta = RawWaveMeta {
+            sample_rate: 0i32,
+            num_samples: 0i32,
+        }
+        let h: RawGeneratedAudioHandle = match Native.tts_generate_with_progress(
+            tts,
+            c_text,
+            meta,
+            c_ref_text,
+            c_extra,
+            config.reference_audio.view_of(),
+            flat_cp.view_of(),
+            cp_lens.view_of(),
+            flat_tok_ptrs.view_of(),
+            tok_lens.view_of(),
+            mut out_meta,
+            { (samples: [f32], progress: f32, ctx: std.ffi.Ctx) -> i32 =>
+                let _ = ctx
+                if on_chunk(samples, progress) { 1i32 } else { 0i32 }
+            },
+            std.ffi.Ctx.null(),
+        ) {
+            .Some(h) => h,
+            .None => fail Error.DecodeFailed,
+        }
+        collect_generated_audio(move h, out_meta)?
+    }
+}
+
+/// Destroy the engine.
+pub fn OfflineTts.close(move tts: OfflineTts) needs { Native } {
+    Native.destroy_offline_tts(tts)
+    let OfflineTts { raw } = tts
+    let _ = raw
+}

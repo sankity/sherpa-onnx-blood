@@ -1,0 +1,86 @@
+namespace blood_api_examples.streaming_zipformer
+
+priv fn run() needs { std.sys.Stdio, sherpa_onnx.Native } fails { std.sys.IoError, sherpa_onnx.Error } {
+    let model_dir: str = "./sherpa-onnx-streaming-zipformer-en-2023-06-21"
+    let wave: sherpa_onnx.Wave = sherpa_onnx.read_wave("$model_dir/test_wavs/1.wav")?
+    let config: sherpa_onnx.OnlineRecognizerConfig = sherpa_onnx.OnlineRecognizerConfig {
+        model_config: sherpa_onnx.OnlineModelConfig {
+            transducer: sherpa_onnx.OnlineTransducerModelConfig {
+                encoder: "$model_dir/encoder-epoch-99-avg-1.int8.onnx",
+                decoder: "$model_dir/decoder-epoch-99-avg-1.onnx",
+                joiner: "$model_dir/joiner-epoch-99-avg-1.int8.onnx",
+            },
+            tokens: "$model_dir/tokens.txt",
+            num_threads: 1i32,
+            provider: "cpu",
+            debug: false,
+        },
+        decoding_method: "greedy_search",
+        enable_endpoint: true,
+    }
+    let recognizer: sherpa_onnx.OnlineRecognizer = sherpa_onnx.OnlineRecognizer.create(config)?
+    defer sherpa_onnx.OnlineRecognizer.close(move recognizer)
+    let stream: sherpa_onnx.OnlineStream = recognizer.create_stream()?
+    defer sherpa_onnx.OnlineStream.close(move stream)
+
+    let samples: [f32] = wave.samples.view_of()
+    let total: u64 = samples.len()
+    let chunk: u64 = 3200u64
+    let start: u64 = 0u64
+    let segment_id: i32 = 0i32
+    while start < total {
+        let end: u64 = if start + chunk < total { start + chunk } else { total }
+        stream.accept_waveform(wave.sample_rate, samples[start..end])?
+        while recognizer.is_ready(stream) {
+            recognizer.decode(stream)
+            let result: sherpa_onnx.OnlineRecognizerResult = recognizer.get_result(stream)?
+            if !result.text.is_empty() {
+                std.sys.Stdio.write_out("Segment ${segment_id}: ${result.text}\n")?
+            }
+            if recognizer.is_endpoint(stream) {
+                recognizer.reset(stream)
+                segment_id += 1i32
+            }
+        }
+        start = end
+    }
+
+    // Tail padding (~0.3s).
+    let tail_len: u64 = (wave.sample_rate.to_u64() * 3u64) / 10u64
+    let tail: Vec<f32> = Vec.filled(tail_len, 0.0f32)
+    stream.accept_waveform(wave.sample_rate, tail.view_of())?
+    stream.input_finished()
+    while recognizer.is_ready(stream) {
+        recognizer.decode(stream)
+        let result: sherpa_onnx.OnlineRecognizerResult = recognizer.get_result(stream)?
+        if !result.text.is_empty() {
+            std.sys.Stdio.write_out("Segment ${segment_id}: ${result.text}\n")?
+        }
+    }
+    std.sys.Stdio.write_out("Transcription finished.\n")?
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    provide { sherpa_onnx.Native } {
+        try {
+            run()?
+            0u8
+        } catch {
+            std.sys.IoError { .. } => {
+                std.sys.Stdio.eprintln("streaming_zipformer: I/O error")
+                1u8
+            },
+            sherpa_onnx.Error.NullPointer
+            | sherpa_onnx.Error.InvalidArgument
+            | sherpa_onnx.Error.InvalidUtf8
+            | sherpa_onnx.Error.CreateFailed
+            | sherpa_onnx.Error.IoFailed
+            | sherpa_onnx.Error.DecodeFailed
+            | sherpa_onnx.Error.BufferTooSmall
+            | sherpa_onnx.Error.FeatureDisabled => {
+                std.sys.Stdio.eprintln("streaming_zipformer: recognition failed")
+                1u8
+            },
+        }
+    }
+}

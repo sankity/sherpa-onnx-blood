@@ -1,0 +1,247 @@
+namespace sherpa_onnx
+
+test "wave: mono write then read round-trip" {
+    provide { std.sys.SystemEnv, std.sys.SystemFs, Native } {
+        let tmp: std.r#test.TempDir = std.r#test.TempDir.with_prefix("sherpa-onnx-wave-mono")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let dir: str = std.r#test.TempDir.path(tmp)
+        let file: str = "$dir/mono.wav"
+        let samples: Vec<f32> = Vec.with_capacity(8u64)
+        samples.push(0.0f32)
+        samples.push(0.25f32)
+        samples.push(-0.5f32)
+        samples.push(0.75f32)
+        samples.push(-1.0f32)
+        samples.push(0.125f32)
+        samples.push(-0.25f32)
+        samples.push(0.5f32)
+        write_wave(samples.view_of(), 16000i32, file)?
+        let wave: Wave = read_wave(file)?
+        assert wave.sample_rate == 16000i32
+        assert wave.samples.len() == samples.len()
+        for i in 0..samples.len() {
+            assert (wave.samples[i] - samples[i]).abs() < 0.001f32
+        }
+    }
+}
+
+test "wave: in-memory bytes round-trip" {
+    provide { Native } {
+        let samples: Vec<f32> = Vec.with_capacity(5u64)
+        samples.push(0.0f32)
+        samples.push(0.5f32)
+        samples.push(-0.5f32)
+        samples.push(0.25f32)
+        samples.push(-0.125f32)
+        let data: Vec<u8> = write_wave_to_bytes(samples.view_of(), 22050i32)?
+        assert data.len() == 44u64 + samples.len() * 2u64
+        assert data[0] == 0x52u8 && data[1] == 0x49u8
+        assert data[2] == 0x46u8 && data[3] == 0x46u8
+        assert data[8] == 0x57u8 && data[9] == 0x41u8
+        assert data[10] == 0x56u8 && data[11] == 0x45u8
+        let wave: Wave = read_wave_from_bytes(data.view_of())?
+        assert wave.sample_rate == 22050i32
+        assert wave.samples.len() == samples.len()
+        for i in 0..samples.len() {
+            assert (wave.samples[i] - samples[i]).abs() < 0.001f32
+        }
+    }
+}
+
+test "wave: multi-channel stereo round-trip" {
+    provide { std.sys.SystemEnv, std.sys.SystemFs, Native } {
+        let tmp: std.r#test.TempDir = std.r#test.TempDir.with_prefix("sherpa-onnx-wave-stereo")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let dir: str = std.r#test.TempDir.path(tmp)
+        let file: str = "$dir/stereo.wav"
+        let ch0: Vec<f32> = Vec.with_capacity(4u64)
+        let ch1: Vec<f32> = Vec.with_capacity(4u64)
+        for i in 0..4u64 {
+            ch0.push(0.1f32 * (i + 1u64).to_f32())
+            ch1.push(-0.2f32 * (i + 1u64).to_f32())
+        }
+        let channels: Vec<Vec<f32>> = Vec.with_capacity(2u64)
+        channels.push(move ch0)
+        channels.push(move ch1)
+        write_wave_multi_channel(channels, 8000i32, file)?
+        let wave: MultiChannelWave = read_wave_multi_channel(file)?
+        assert wave.sample_rate == 8000i32
+        assert wave.channels.len() == 2u64
+        assert wave.channels[0].len() == 4u64
+        assert wave.channels[1].len() == 4u64
+        for i in 0..4u64 {
+            assert (wave.channels[0][i] - 0.1f32 * (i + 1u64).to_f32()).abs() < 0.001f32
+            assert (wave.channels[1][i] + 0.2f32 * (i + 1u64).to_f32()).abs() < 0.001f32
+        }
+    }
+}
+
+test "wave: ragged multi-channel input is rejected" {
+    provide { std.sys.SystemEnv, std.sys.SystemFs, Native } {
+        let tmp: std.r#test.TempDir = std.r#test.TempDir.with_prefix("sherpa-onnx-wave-ragged")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let dir: str = std.r#test.TempDir.path(tmp)
+        let file: str = "$dir/ragged.wav"
+        let ch0: Vec<f32> = Vec.with_capacity(3u64)
+        let ch1: Vec<f32> = Vec.with_capacity(2u64)
+        ch0.push(0.1f32)
+        ch0.push(0.2f32)
+        ch0.push(0.3f32)
+        ch1.push(0.4f32)
+        ch1.push(0.5f32)
+        let channels: Vec<Vec<f32>> = Vec.with_capacity(2u64)
+        channels.push(move ch0)
+        channels.push(move ch1)
+        let err: Error = try {
+            write_wave_multi_channel(channels, 8000i32, file)?
+            Error.NullPointer
+        } catch {
+            e => e,
+        }
+        assert err == Error.InvalidArgument
+    }
+}
+
+test "wave: read and write error handling" {
+    provide { std.sys.SystemEnv, std.sys.SystemFs, Native } {
+        let tmp: std.r#test.TempDir = std.r#test.TempDir.with_prefix("sherpa-onnx-wave-errors")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let dir: str = std.r#test.TempDir.path(tmp)
+        let missing: str = "$dir/missing.wav"
+
+        let missing_err: Error = try {
+            let _ = read_wave(missing)?
+            Error.NullPointer
+        } catch {
+            e => e,
+        }
+        assert missing_err == Error.IoFailed
+
+        let nul_err: Error = try {
+            let _ = read_wave("bad\0path")?
+            Error.NullPointer
+        } catch {
+            e => e,
+        }
+        assert nul_err == Error.InvalidArgument
+
+        let garbage: Vec<u8> = Vec.zeroed_u8(16u64)
+        let bytes_err: Error = try {
+            let _ = read_wave_from_bytes(garbage.view_of())?
+            Error.NullPointer
+        } catch {
+            e => e,
+        }
+        assert bytes_err == Error.DecodeFailed || bytes_err == Error.IoFailed
+
+        let samples: Vec<f32> = Vec.with_capacity(2u64)
+        samples.push(0.25f32)
+        samples.push(-0.25f32)
+        let rate_err: Error = try {
+            write_wave(samples.view_of(), 0i32, "$dir/bad.wav")?
+            Error.NullPointer
+        } catch {
+            e => e,
+        }
+        assert rate_err == Error.InvalidArgument
+    }
+}
+
+test "resampler: rates, half-rate output, reset, and invalid rate" {
+    provide { Native } {
+        let r: LinearResampler = LinearResampler.create(16000i32, 8000i32)?
+        defer LinearResampler.close(move r)
+        assert LinearResampler.input_sample_rate(r) == 16000i32
+        assert LinearResampler.output_sample_rate(r) == 8000i32
+
+        let input: Vec<f32> = Vec.with_capacity(1600u64)
+        for i in 0..1600u64 {
+            let t: f32 = i.to_f32() / 16000.0f32
+            input.push(std.f32.sin(std.f32.TAU * 440.0f32 * t))
+        }
+        let out1: Vec<f32> = r.resample(input.view_of(), true)?
+        assert out1.len() >= 784u64 && out1.len() <= 816u64
+
+        LinearResampler.reset(r)
+        let out2: Vec<f32> = r.resample(input.view_of(), true)?
+        assert out2.len() == out1.len()
+        for i in 0..out1.len() {
+            assert (out1[i] - out2[i]).abs() < 0.01f32
+        }
+    }
+}
+
+test "resampler: invalid sample rate fails cleanly" {
+    provide { Native } {
+        let err: Error = try {
+            let r: LinearResampler = LinearResampler.create(0i32, 8000i32)?
+            LinearResampler.close(move r)
+            Error.NullPointer
+        } catch {
+            e => e,
+        }
+        assert err == Error.InvalidArgument || err == Error.CreateFailed
+    }
+}
+
+test "circular buffer: push, get, pop, wrap, reset, and errors" {
+    provide { Native } {
+        let buf: CircularBuffer = CircularBuffer.create(16i32)?
+        defer CircularBuffer.close(move buf)
+
+        let first: Vec<f32> = Vec.with_capacity(6u64)
+        for i in 0..6u64 {
+            first.push((i + 1u64).to_f32())
+        }
+        CircularBuffer.push(buf, first.view_of())?
+        assert CircularBuffer.size(buf) == 6i32
+        assert CircularBuffer.head(buf) == 0i64
+        let got: Vec<f32> = CircularBuffer.get(buf, 0i64, 6i32)?
+        assert got.len() == 6u64
+        for i in 0..6u64 {
+            assert got[i] == (i + 1u64).to_f32()
+        }
+
+        CircularBuffer.pop(buf, 2i32)
+        assert CircularBuffer.size(buf) == 4i32
+        assert CircularBuffer.head(buf) == 2i64
+        let tail: Vec<f32> = CircularBuffer.get(buf, 2i64, 4i32)?
+        assert tail.len() == 4u64
+        for i in 0..4u64 {
+            assert tail[i] == (i + 3u64).to_f32()
+        }
+
+        let more: Vec<f32> = Vec.with_capacity(12u64)
+        for i in 0..12u64 {
+            more.push((i + 100u64).to_f32())
+        }
+        CircularBuffer.push(buf, more.view_of())?
+        assert CircularBuffer.size(buf) == 16i32
+        let wrapped: Vec<f32> = CircularBuffer.get(buf, 6i64, 12i32)?
+        assert wrapped.len() == 12u64
+        for i in 0..12u64 {
+            assert wrapped[i] == (i + 100u64).to_f32()
+        }
+
+        let bad_range: Error = try {
+            let _ = CircularBuffer.get(buf, 2i64, 17i32)?
+            Error.NullPointer
+        } catch {
+            e => e,
+        }
+        assert bad_range == Error.InvalidArgument
+
+        CircularBuffer.reset(buf)
+        assert CircularBuffer.size(buf) == 0i32
+        assert CircularBuffer.head(buf) == 0i64
+
+        let bad_cap: Error = try {
+            let b: CircularBuffer = CircularBuffer.create(0i32)?
+            CircularBuffer.close(move b)
+            Error.NullPointer
+        } catch {
+            e => e,
+        }
+        assert bad_cap == Error.InvalidArgument
+    }
+}

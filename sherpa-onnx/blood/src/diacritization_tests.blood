@@ -1,0 +1,52 @@
+namespace sherpa_onnx
+
+test "diacritization: raw config layout matches native ABI size" {
+    provide { Native } {
+        assert Native.offline_diacritization_config_sizeof() > 0u64
+        assert std.mem.size_of<RawOfflineDiacritizationConfig>() == Native.offline_diacritization_config_sizeof()
+    }
+}
+
+test "diacritization: config defaults match the C API defaults" {
+    provide { Native } {
+        assert Native.offline_diacritization_config_sizeof() > 0u64
+        let cfg: OfflineDiacritizationConfig = OfflineDiacritizationConfig {}
+        assert cfg.model.catt_encoder == ""
+        assert cfg.model.catt_decoder == ""
+        assert cfg.model.num_threads == 1i32
+        assert !cfg.model.debug
+        assert cfg.model.provider == "cpu"
+    }
+}
+
+test "diacritization: empty config fails creation" {
+    provide { Native } {
+        assert Native.offline_diacritization_config_sizeof() > 0u64
+        let cfg: OfflineDiacritizationConfig = OfflineDiacritizationConfig {}
+        let err: Error = try {
+            let diacrt: OfflineDiacritization = OfflineDiacritization.create(cfg)?
+            OfflineDiacritization.close(move diacrt)
+            Error.NullPointer
+        } catch {
+            e => e,
+        }
+        assert err == Error.CreateFailed
+    }
+}
+
+test "diacritization: embedded NUL encoder path fails with InvalidArgument" {
+    provide { Native } {
+        assert Native.offline_diacritization_config_sizeof() > 0u64
+        let cfg: OfflineDiacritizationConfig = OfflineDiacritizationConfig {
+            model: OfflineDiacritizationModelConfig { catt_encoder: "bad\0path" },
+        }
+        let err: Error = try {
+            let diacrt: OfflineDiacritization = OfflineDiacritization.create(cfg)?
+            OfflineDiacritization.close(move diacrt)
+            Error.NullPointer
+        } catch {
+            e => e,
+        }
+        assert err == Error.InvalidArgument
+    }
+}

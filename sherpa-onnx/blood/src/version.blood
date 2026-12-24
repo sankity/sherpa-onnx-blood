@@ -1,0 +1,38 @@
+namespace sherpa_onnx
+
+/// Return the sherpa-onnx version string compiled into the native library.
+pub fn version() -> str needs { Native } {
+    Native.get_version_str().to_str() ?? ""
+}
+
+/// Return the Git SHA1 used to build the native library.
+pub fn git_sha1() -> str needs { Native } {
+    Native.get_git_sha1().to_str() ?? ""
+}
+
+/// Return the Git build date of the native library.
+pub fn git_date() -> str needs { Native } {
+    Native.get_git_date().to_str() ?? ""
+}
+
+/// Return the onnxruntime version string used by the native library.
+pub fn onnxruntime_version() -> str needs { Native } {
+    Native.get_onnxruntime_version_str().to_str() ?? ""
+}
+
+/// Return whether `filename` exists according to the native helper.
+pub fn file_exists(filename: str) -> bool needs { Native } {
+    provide { std.mem.Arena } {
+        try {
+            let c_name: std.ffi.CStr = std.ffi.CStr.from_str(filename)?
+            Native.file_exists_raw(c_name) != 0
+        } catch {
+            std.Malformed { .. } => false,
+        }
+    }
+}
+
+/// Native ABI probe used by unit tests.
+priv fn abi_check() -> i32 needs { Native } {
+    Native.abi_check_raw()
+}

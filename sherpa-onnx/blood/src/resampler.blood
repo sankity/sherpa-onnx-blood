@@ -1,0 +1,104 @@
+namespace sherpa_onnx
+
+/// Linear resampler converting audio between sample rates.
+@repr(transparent)
+pub linear struct LinearResampler {
+    priv raw: u64,
+}
+
+/// Create a resampler with the default anti-aliasing cutoff and 6 zero crossings.
+pub fn LinearResampler.create(
+    sample_rate_in_hz: i32,
+    sample_rate_out_hz: i32,
+) -> LinearResampler needs { Native } fails { Error } {
+    if sample_rate_in_hz <= 0i32 || sample_rate_out_hz <= 0i32 {
+        fail Error.InvalidArgument
+    }
+    let min_rate: f32 = if sample_rate_in_hz < sample_rate_out_hz {
+        sample_rate_in_hz.to_f32()
+    } else {
+        sample_rate_out_hz.to_f32()
+    }
+    let filter_cutoff_hz: f32 = 0.99f32 * 0.5f32 * min_rate
+    LinearResampler.create_with_params(
+        sample_rate_in_hz,
+        sample_rate_out_hz,
+        filter_cutoff_hz,
+        6i32,
+    )?
+}
+
+/// Create a resampler with an explicit cutoff and zero-crossing count.
+pub fn LinearResampler.create_with_params(
+    sample_rate_in_hz: i32,
+    sample_rate_out_hz: i32,
+    filter_cutoff_hz: f32,
+    num_zeros: i32,
+) -> LinearResampler needs { Native } fails { Error } {
+    if sample_rate_in_hz <= 0i32 || sample_rate_out_hz <= 0i32 ||
+        num_zeros < 0i32 || !std.f32.is_finite(filter_cutoff_hz) ||
+        filter_cutoff_hz < 0.0f32 {
+        fail Error.InvalidArgument
+    }
+    match Native.create_linear_resampler(
+        sample_rate_in_hz,
+        sample_rate_out_hz,
+        filter_cutoff_hz,
+        num_zeros,
+    ) {
+        .Some(r) => r,
+        .None => fail Error.CreateFailed,
+    }
+}
+
+/// Resample one chunk, flushing buffered samples when `flush` is true.
+pub fn LinearResampler.resample(
+    r: LinearResampler,
+    samples: [f32],
+    flush: bool,
+) -> Vec<f32> needs { Native } fails { Error } {
+    if samples.len > std.i32.MAX.to_u64() {
+        fail Error.InvalidArgument
+    }
+    let out_n: i32 = 0i32
+    let handle: RawResampleOutHandle = match Native.resample_run(
+        r,
+        samples,
+        if flush { 1i32 } else { 0i32 },
+        mut out_n,
+    ) {
+        .Some(h) => h,
+        .None => fail Error.DecodeFailed,
+    }
+    let n: u64 = if out_n < 0i32 { 0u64 } else { out_n.to_u64() }
+    let out: Vec<f32> = Vec.filled(n, 0.0f32)
+    let rc: i32 = Native.resample_copy_and_free(handle, mut out.slice_mut(0, n))
+    let RawResampleOutHandle { raw } = handle
+    let _ = raw
+    if out_n < 0i32 || rc != 1i32 {
+        fail Error.DecodeFailed
+    }
+    out
+}
+
+/// Reset the resampler to its initial state.
+pub fn LinearResampler.reset(r: LinearResampler) needs { Native } {
+    Native.linear_resampler_reset(r)
+}
+
+/// Return the configured input sample rate.
+pub fn LinearResampler.input_sample_rate(r: LinearResampler) -> i32 needs { Native } {
+    Native.linear_resampler_input_sample_rate(r)
+}
+
+/// Return the configured output sample rate.
+pub fn LinearResampler.output_sample_rate(r: LinearResampler) -> i32 needs { Native } {
+    Native.linear_resampler_output_sample_rate(r)
+}
+
+/// Destroy the resampler.
+pub fn LinearResampler.close(move r: LinearResampler) needs { Native } {
+    Native.destroy_linear_resampler(r)
+    let LinearResampler { raw } = r
+    let _ = raw
+}

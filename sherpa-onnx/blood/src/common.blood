@@ -1,0 +1,48 @@
+namespace sherpa_onnx
+
+/// Audio feature extraction settings.
+@derive(Copy)
+pub struct FeatureConfig {
+    pub sample_rate: i32 = 16000
+    pub feature_dim: i32 = 80
+}
+
+/// Kaldi-style model directory settings.
+pub struct KaldiModelConfig {
+    pub model_dir: str = ""
+}
+
+/// Homophone replacement settings.
+pub struct HomophoneReplacerConfig {
+    pub dict_dir: str = ""
+    pub lexicon: str = ""
+    pub rule_fsts: str = ""
+}
+
+/// Streaming HLG/FST CTC decoder settings.
+pub struct OnlineCtcFstDecoderConfig {
+    pub graph: str = ""
+    pub max_active: i32 = 3000
+}
+
+/// Offline HLG/FST CTC decoder settings.
+pub struct OfflineCtcFstDecoderConfig {
+    pub graph: str = ""
+    pub max_active: i32 = 3000
+}
+
+priv fn to_cstr(s: str) -> std.ffi.CStr needs { std.mem.Arena } fails { Error } {
+    if s.is_empty() {
+        return c""
+    }
+    try {
+        std.ffi.CStr.from_str(s)?
+    } catch {
+        std.Malformed { .. } => fail Error.InvalidArgument,
+    }
+}
+
+priv fn to_cstr_ptr(s: str) -> u64 needs { std.mem.Arena } fails { Error } {
+    let c: std.ffi.CStr = to_cstr(s)?
+    std.ffi.CStr.as_ptr(c)
+}

@@ -1,0 +1,254 @@
+namespace sherpa_onnx
+
+/// Spleeter source-separation model configuration.
+pub struct OfflineSourceSeparationSpleeterModelConfig {
+    pub vocals: str = ""
+    pub accompaniment: str = ""
+}
+
+/// UVR (MDX-Net) source-separation model configuration.
+pub struct OfflineSourceSeparationUvrModelConfig {
+    pub model: str = ""
+}
+
+/// Source-separation model configuration.
+pub struct OfflineSourceSeparationModelConfig {
+    pub spleeter: OfflineSourceSeparationSpleeterModelConfig =
+        OfflineSourceSeparationSpleeterModelConfig {}
+    pub uvr: OfflineSourceSeparationUvrModelConfig =
+        OfflineSourceSeparationUvrModelConfig {}
+    pub num_threads: i32 = 1i32
+    pub debug: bool = false
+    pub provider: str = "cpu"
+}
+
+/// Top-level source-separation configuration.
+pub struct OfflineSourceSeparationConfig {
+    pub model: OfflineSourceSeparationModelConfig =
+        OfflineSourceSeparationModelConfig {}
+}
+
+/// One separated stem with one `Vec<f32>` per channel.
+pub struct SourceSeparationStem {
+    pub channels: Vec<Vec<f32>>
+}
+
+/// Save a stem to a multi-channel 16-bit PCM WAVE file.
+pub fn SourceSeparationStem.save(
+    stem: SourceSeparationStem,
+    sample_rate: i32,
+    filename: str,
+) needs { Native } fails { Error } {
+    let SourceSeparationStem { channels } = stem
+    write_wave_multi_channel(channels, sample_rate, filename)?
+}
+
+/// Output of one source-separation run.
+pub struct SourceSeparationOutput {
+    pub stems: Vec<SourceSeparationStem>
+    pub sample_rate: i32
+}
+
+/// Offline source-separation engine.
+@repr(transparent)
+pub linear struct OfflineSourceSeparation {
+    priv raw: u64
+}
+
+priv fn raw_source_separation_config(
+    cfg: OfflineSourceSeparationConfig,
+) -> RawOfflineSourceSeparationConfig needs { std.mem.Arena } fails { Error } {
+    RawOfflineSourceSeparationConfig {
+        model: RawOfflineSourceSeparationModelConfig {
+            spleeter: RawOfflineSourceSeparationSpleeterModelConfig {
+                vocals: to_cstr_ptr(cfg.model.spleeter.vocals)?,
+                accompaniment: to_cstr_ptr(cfg.model.spleeter.accompaniment)?,
+            },
+            uvr: RawOfflineSourceSeparationUvrModelConfig {
+                model: to_cstr_ptr(cfg.model.uvr.model)?,
+            },
+            num_threads: cfg.model.num_threads,
+            debug: if cfg.model.debug { 1i32 } else { 0i32 },
+            provider: to_cstr_ptr(cfg.model.provider)?,
+        },
+    }
+}
+
+/// Create a source-separation engine from `config`.
+pub fn OfflineSourceSeparation.create(
+    config: OfflineSourceSeparationConfig,
+) -> OfflineSourceSeparation needs { Native } fails { Error } {
+    provide { std.mem.Arena } {
+        let raw: RawOfflineSourceSeparationConfig =
+            raw_source_separation_config(config)?
+        match Native.create_source_separation(raw) {
+            .Some(ss) => ss,
+            .None => fail Error.CreateFailed,
+        }
+    }
+}
+
+/// Return the output sample rate in Hz, or zero on error.
+pub fn OfflineSourceSeparation.output_sample_rate(
+    ss: OfflineSourceSeparation,
+) -> i32 needs { Native } {
+    Native.source_separation_output_sample_rate(ss)
+}
+
+/// Return the number of stems produced by the engine.
+pub fn OfflineSourceSeparation.num_stems(
+    ss: OfflineSourceSeparation,
+) -> i32 needs { Native } {
+    Native.source_separation_num_stems(ss)
+}
+
+/// Validate and flatten per-channel samples into one channel-major buffer.
+priv fn flatten_channels(
+    channels: Vec<Vec<f32>>,
+    sample_rate: i32,
+) -> (Vec<f32>, i32, i32) fails { Error } {
+    if sample_rate <= 0i32 {
+        fail Error.InvalidArgument
+    }
+    let nc: u64 = channels.len()
+    if nc == 0u64 || nc > std.i32.MAX.to_u64() {
+        fail Error.InvalidArgument
+    }
+    let ns: u64 = channels[0].len()
+    if ns == 0u64 || ns > std.i32.MAX.to_u64() {
+        fail Error.InvalidArgument
+    }
+    for c in 1u64..nc {
+        if channels[c].len() != ns {
+            fail Error.InvalidArgument
+        }
+    }
+    if nc > std.u64.MAX / ns {
+        fail Error.InvalidArgument
+    }
+    let total: u64 = nc * ns
+    if total > std.u64.MAX / 4u64 {
+        fail Error.InvalidArgument
+    }
+    let flat: Vec<f32> = Vec.with_capacity(total)
+    for c in 0..nc {
+        for i in 0..ns {
+            flat.push(channels[c][i])
+        }
+    }
+    (flat, nc.to_i32(), ns.to_i32())
+}
+
+priv fn collect_source_separation_output(
+    move out: RawSourceSeparationOutputHandle,
+    meta: RawSourceSeparationMeta,
+) -> SourceSeparationOutput needs { Native } fails { Error } {
+    let bad: bool = false
+    let num_stems: u64 = if meta.num_stems < 0i32 {
+        bad = true
+        0u64
+    } else {
+        meta.num_stems.to_u64()
+    }
+    let stems: Vec<SourceSeparationStem> = Vec.with_capacity(num_stems)
+    let s: u64 = 0u64
+    while s < num_stems {
+        let nc: i32 = 0i32
+        let ns: i32 = 0i32
+        if Native.source_separation_stem_meta(out, s, mut nc, mut ns) != 1i32 ||
+            nc < 0i32 || ns < 0i32 {
+            bad = true
+        } else {
+            let u_nc: u64 = nc.to_u64()
+            let u_ns: u64 = ns.to_u64()
+            let chans: Vec<Vec<f32>> = Vec.with_capacity(u_nc)
+            let c: u64 = 0u64
+            while c < u_nc {
+                let buf: Vec<f32> = Vec.filled(u_ns, 0.0f32)
+                if Native.source_separation_stem_copy_channel(
+                    out,
+                    s,
+                    c,
+                    mut buf.slice_mut(0u64, u_ns),
+                ) != 1i32 {
+                    bad = true
+                } else {
+                    chans.push(buf)
+                }
+                c += 1u64
+            }
+            stems.push(SourceSeparationStem { channels: chans })
+        }
+        s += 1u64
+    }
+    Native.destroy_source_separation_output(out)
+    let RawSourceSeparationOutputHandle { raw } = out
+    let _ = raw
+    if bad {
+        fail Error.DecodeFailed
+    }
+    SourceSeparationOutput { stems: stems, sample_rate: meta.sample_rate }
+}
+
+/// Separate `channels` (one `Vec<f32>` per channel) into stems.
+pub fn OfflineSourceSeparation.process(
+    ss: OfflineSourceSeparation,
+    channels: Vec<Vec<f32>>,
+    sample_rate: i32,
+) -> SourceSeparationOutput needs { Native } fails { Error } {
+    let (flat, num_channels, num_samples) = flatten_channels(channels, sample_rate)?
+    let meta: RawSourceSeparationMeta =
+        RawSourceSeparationMeta { num_stems: 0i32, sample_rate: 0i32 }
+    let out: RawSourceSeparationOutputHandle =
+        match Native.source_separation_process(
+            ss,
+            flat.view_of(),
+            num_channels,
+            num_samples,
+            sample_rate,
+            mut meta,
+        ) {
+            .Some(h) => h,
+            .None => fail Error.DecodeFailed,
+        }
+    collect_source_separation_output(move out, meta)?
+}
+
+/// Separate `channels`, reporting progress to `on_progress`.
+pub fn OfflineSourceSeparation.process_with_callback(
+    ss: OfflineSourceSeparation,
+    channels: Vec<Vec<f32>>,
+    sample_rate: i32,
+    on_progress: (i32, i32) -> i32,
+) -> SourceSeparationOutput needs { Native } fails { Error } {
+    let (flat, num_channels, num_samples) = flatten_channels(channels, sample_rate)?
+    let meta: RawSourceSeparationMeta =
+        RawSourceSeparationMeta { num_stems: 0i32, sample_rate: 0i32 }
+    let out: RawSourceSeparationOutputHandle =
+        match Native.source_separation_process_with_callback(
+            ss,
+            flat.view_of(),
+            num_channels,
+            num_samples,
+            sample_rate,
+            mut meta,
+            { (done: i32, total: i32, ctx: std.ffi.Ctx) -> i32 =>
+                let _ = ctx
+                on_progress(done, total)
+            },
+            std.ffi.Ctx.null(),
+        ) {
+            .Some(h) => h,
+            .None => fail Error.DecodeFailed,
+        }
+    collect_source_separation_output(move out, meta)?
+}
+
+/// Destroy a source-separation engine.
+pub fn OfflineSourceSeparation.close(
+    move ss: OfflineSourceSeparation,
+) needs { Native } {
+    Native.destroy_offline_source_separation(ss)
+    let OfflineSourceSeparation { raw } = ss
+    let _ = raw
+}

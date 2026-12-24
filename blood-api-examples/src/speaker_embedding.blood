@@ -1,0 +1,117 @@
+namespace blood_api_examples.speaker_embedding
+
+priv fn compute_embedding(
+    extractor: sherpa_onnx.SpeakerEmbeddingExtractor,
+    filename: str,
+) -> Vec<f32> needs { sherpa_onnx.Native } fails { sherpa_onnx.Error } {
+    let wave: sherpa_onnx.Wave = sherpa_onnx.read_wave(filename)?
+    let stream: sherpa_onnx.OnlineStream = extractor.create_stream()?
+    defer sherpa_onnx.OnlineStream.close(move stream)
+    stream.accept_waveform(wave.sample_rate, wave.samples.view_of())?
+    stream.input_finished()
+    if !extractor.is_ready(stream) {
+        fail sherpa_onnx.Error.InvalidArgument
+    }
+    extractor.compute(stream)?
+}
+
+priv fn name_or_unknown(move o: Option<str>) -> str {
+    match o {
+        .Some(s) => s,
+        .None => "unknown",
+    }
+}
+
+priv fn run() needs { std.sys.Stdio, sherpa_onnx.Native } fails { std.sys.IoError, sherpa_onnx.Error } {
+    let config: sherpa_onnx.SpeakerEmbeddingExtractorConfig =
+        sherpa_onnx.SpeakerEmbeddingExtractorConfig {
+            model: "./3dspeaker_speech_campplus_sv_zh-cn_16k-common.onnx",
+        }
+    let extractor: sherpa_onnx.SpeakerEmbeddingExtractor =
+        sherpa_onnx.SpeakerEmbeddingExtractor.create(config)?
+    defer sherpa_onnx.SpeakerEmbeddingExtractor.close(move extractor)
+
+    let dim: i32 = extractor.dim()
+    std.sys.Stdio.write_out("embedding dim: $dim\n")?
+    let manager: sherpa_onnx.SpeakerEmbeddingManager =
+        sherpa_onnx.SpeakerEmbeddingManager.create(dim)?
+    defer sherpa_onnx.SpeakerEmbeddingManager.close(move manager)
+
+    let spk1: Vec<Vec<f32>> = Vec.new()
+    spk1.push(compute_embedding(extractor, "./sr-data/enroll/fangjun-sr-1.wav")?)
+    spk1.push(compute_embedding(extractor, "./sr-data/enroll/fangjun-sr-2.wav")?)
+    spk1.push(compute_embedding(extractor, "./sr-data/enroll/fangjun-sr-3.wav")?)
+    let spk2: Vec<Vec<f32>> = Vec.new()
+    spk2.push(compute_embedding(extractor, "./sr-data/enroll/leijun-sr-1.wav")?)
+    spk2.push(compute_embedding(extractor, "./sr-data/enroll/leijun-sr-2.wav")?)
+
+    let added1: bool = manager.add_list("fangjun", spk1)?
+    std.sys.Stdio.write_out("add fangjun: $added1\n")?
+    let added2: bool = manager.add_list("leijun", spk2)?
+    std.sys.Stdio.write_out("add leijun: $added2\n")?
+    std.sys.Stdio.write_out("num speakers: ${manager.num_speakers()}\n")?
+
+    let registered: Vec<str> = manager.all_speakers()?
+    let registered_text: str = std.text.join(registered, ", ")
+    std.sys.Stdio.write_out("Registered speakers: $registered_text\n")?
+
+    let v1: Vec<f32> = compute_embedding(extractor, "./sr-data/test/fangjun-test-sr-1.wav")?
+    let v2: Vec<f32> = compute_embedding(extractor, "./sr-data/test/leijun-test-sr-1.wav")?
+    let v3: Vec<f32> = compute_embedding(extractor, "./sr-data/test/liudehua-test-sr-1.wav")?
+
+    let threshold: f32 = 0.6f32
+    std.sys.Stdio.write_out(
+        "fangjun-test-sr-1.wav => ${name_or_unknown(manager.search(v1.view_of(), threshold)?)}\n",
+    )?
+    std.sys.Stdio.write_out(
+        "leijun-test-sr-1.wav => ${name_or_unknown(manager.search(v2.view_of(), threshold)?)}\n",
+    )?
+    std.sys.Stdio.write_out(
+        "liudehua-test-sr-1.wav => ${name_or_unknown(manager.search(v3.view_of(), threshold)?)}\n",
+    )?
+
+    let best: Vec<sherpa_onnx.SpeakerMatch> =
+        manager.best_matches(v1.view_of(), threshold, 2i32)?
+    std.sys.Stdio.write_out("Best matches for fangjun-test-sr-1.wav:\n")?
+    for m in best {
+        std.sys.Stdio.write_out("  ${m.name}: ${m.score}\n")?
+    }
+
+    let verify1: bool = manager.verify("fangjun", v1.view_of(), threshold)?
+    let verify2: bool = manager.verify("fangjun", v2.view_of(), threshold)?
+    std.sys.Stdio.write_out("fangjun verification for v1: $verify1\n")?
+    std.sys.Stdio.write_out("fangjun verification for v2: $verify2\n")?
+
+    let removed1: bool = manager.remove("fangjun")?
+    std.sys.Stdio.write_out("removed fangjun: $removed1\n")?
+    let removed2: bool = manager.remove("leijun")?
+    std.sys.Stdio.write_out("removed leijun: $removed2\n")?
+    let remaining: Vec<str> = manager.all_speakers()?
+    let remaining_text: str = std.text.join(remaining, ", ")
+    std.sys.Stdio.write_out("After removing all: $remaining_text\n")?
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    provide { sherpa_onnx.Native } {
+        try {
+            run()?
+            0u8
+        } catch {
+            std.sys.IoError { .. } => {
+                std.sys.Stdio.eprintln("speaker_embedding: I/O error")
+                1u8
+            },
+            sherpa_onnx.Error.NullPointer
+            | sherpa_onnx.Error.InvalidArgument
+            | sherpa_onnx.Error.InvalidUtf8
+            | sherpa_onnx.Error.CreateFailed
+            | sherpa_onnx.Error.IoFailed
+            | sherpa_onnx.Error.DecodeFailed
+            | sherpa_onnx.Error.BufferTooSmall
+            | sherpa_onnx.Error.FeatureDisabled => {
+                std.sys.Stdio.eprintln("speaker_embedding: speaker embedding failed")
+                1u8
+            },
+        }
+    }
+}

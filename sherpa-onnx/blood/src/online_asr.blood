@@ -1,0 +1,392 @@
+namespace sherpa_onnx
+
+/// Streaming transducer model configuration.
+pub struct OnlineTransducerModelConfig {
+    pub encoder: str = ""
+    pub decoder: str = ""
+    pub joiner: str = ""
+}
+
+/// Streaming Paraformer model configuration.
+pub struct OnlineParaformerModelConfig {
+    pub encoder: str = ""
+    pub decoder: str = ""
+}
+
+/// Streaming Zipformer2 CTC model configuration.
+pub struct OnlineZipformer2CtcModelConfig {
+    pub model: str = ""
+}
+
+/// Streaming NeMo CTC model configuration.
+pub struct OnlineNemoCtcModelConfig {
+    pub model: str = ""
+}
+
+/// Streaming T-One CTC model configuration.
+pub struct OnlineToneCtcModelConfig {
+    pub model: str = ""
+}
+
+/// Model configuration shared by streaming ASR recognizers.
+pub struct OnlineModelConfig {
+    pub transducer: OnlineTransducerModelConfig = OnlineTransducerModelConfig {}
+    pub paraformer: OnlineParaformerModelConfig = OnlineParaformerModelConfig {}
+    pub zipformer2_ctc: OnlineZipformer2CtcModelConfig = OnlineZipformer2CtcModelConfig {}
+    pub tokens: str = ""
+    pub num_threads: i32 = 1i32
+    pub provider: str = "cpu"
+    pub debug: bool = false
+    pub model_type: str = ""
+    pub modeling_unit: str = "cjkchar"
+    pub bpe_vocab: str = ""
+    pub tokens_buf: str = ""
+    pub nemo_ctc: OnlineNemoCtcModelConfig = OnlineNemoCtcModelConfig {}
+    pub t_one_ctc: OnlineToneCtcModelConfig = OnlineToneCtcModelConfig {}
+    pub kaldi: KaldiModelConfig = KaldiModelConfig {}
+}
+
+/// Top-level configuration for a streaming ASR recognizer.
+pub struct OnlineRecognizerConfig {
+    pub feat_config: FeatureConfig = FeatureConfig {}
+    pub model_config: OnlineModelConfig = OnlineModelConfig {}
+    pub decoding_method: str = "greedy_search"
+    pub max_active_paths: i32 = 4i32
+    pub enable_endpoint: bool = false
+    pub rule1_min_trailing_silence: f32 = 2.4f32
+    pub rule2_min_trailing_silence: f32 = 1.2f32
+    pub rule3_min_utterance_length: f32 = 20.0f32
+    pub hotwords_file: str = ""
+    pub hotwords_score: f32 = 1.5f32
+    pub ctc_fst_decoder_config: OnlineCtcFstDecoderConfig = OnlineCtcFstDecoderConfig {}
+    pub rule_fsts: str = ""
+    pub rule_fars: str = ""
+    pub blank_penalty: f32 = 0.0f32
+    pub hotwords_buf: str = ""
+    pub hr: HomophoneReplacerConfig = HomophoneReplacerConfig {}
+}
+
+/// Incremental recognition result returned by `OnlineRecognizer.get_result`.
+@derive(std.Json)
+pub struct OnlineRecognizerResult {
+    pub text: str = ""
+    pub tokens: Vec<str> = []
+    pub timestamps: Vec<f32> = []
+    pub ys_probs: Vec<f32> = []
+    pub lm_probs: Vec<f32> = []
+    pub context_scores: Vec<f32> = []
+    pub segment: i32 = 0i32
+    pub words: Vec<i32> = []
+    pub num_trailing_blanks: i32 = 0i32
+    pub start_time: f32 = 0.0f32
+    pub is_final: bool = false
+    pub is_eof: bool = false
+}
+
+/// Streaming speech recognizer.
+@repr(transparent)
+pub linear struct OnlineRecognizer {
+    priv raw: u64,
+}
+
+/// Input stream for a streaming recognizer.
+@repr(transparent)
+pub linear struct OnlineStream {
+    priv raw: u64,
+}
+
+priv fn buf_size_i32(s: str) -> i32 fails { Error } {
+    if s.len() > std.i32.MAX.to_u64() {
+        fail Error.InvalidArgument
+    }
+    s.len().to_i32()
+}
+
+priv fn raw_online_model_config(
+    m: OnlineModelConfig,
+) -> RawOnlineModelConfig needs { std.mem.Arena } fails { Error } {
+    let tokens_buf_ptr: u64 = if m.tokens_buf.is_empty() {
+        0u64
+    } else {
+        to_cstr_ptr(m.tokens_buf)?
+    }
+    let tokens_buf_size: i32 = if m.tokens_buf.is_empty() {
+        0i32
+    } else {
+        buf_size_i32(m.tokens_buf)?
+    }
+    RawOnlineModelConfig {
+        transducer: RawOnlineTransducerModelConfig {
+            encoder: to_cstr_ptr(m.transducer.encoder)?,
+            decoder: to_cstr_ptr(m.transducer.decoder)?,
+            joiner: to_cstr_ptr(m.transducer.joiner)?,
+        },
+        paraformer: RawOnlineParaformerModelConfig {
+            encoder: to_cstr_ptr(m.paraformer.encoder)?,
+            decoder: to_cstr_ptr(m.paraformer.decoder)?,
+        },
+        zipformer2_ctc: RawOnlineZipformer2CtcModelConfig {
+            model: to_cstr_ptr(m.zipformer2_ctc.model)?,
+        },
+        tokens: to_cstr_ptr(m.tokens)?,
+        num_threads: m.num_threads,
+        provider: to_cstr_ptr(m.provider)?,
+        debug: if m.debug { 1i32 } else { 0i32 },
+        model_type: to_cstr_ptr(m.model_type)?,
+        modeling_unit: to_cstr_ptr(m.modeling_unit)?,
+        bpe_vocab: to_cstr_ptr(m.bpe_vocab)?,
+        tokens_buf: tokens_buf_ptr,
+        tokens_buf_size: tokens_buf_size,
+        nemo_ctc: RawOnlineNemoCtcModelConfig {
+            model: to_cstr_ptr(m.nemo_ctc.model)?,
+        },
+        t_one_ctc: RawOnlineToneCtcModelConfig {
+            model: to_cstr_ptr(m.t_one_ctc.model)?,
+        },
+        kaldi: RawKaldiModelConfig {
+            model_dir: to_cstr_ptr(m.kaldi.model_dir)?,
+        },
+    }
+}
+
+priv fn raw_online_recognizer_config(
+    cfg: OnlineRecognizerConfig,
+) -> RawOnlineRecognizerConfig needs { std.mem.Arena } fails { Error } {
+    let hotwords_buf_ptr: u64 = if cfg.hotwords_buf.is_empty() {
+        0u64
+    } else {
+        to_cstr_ptr(cfg.hotwords_buf)?
+    }
+    let hotwords_buf_size: i32 = if cfg.hotwords_buf.is_empty() {
+        0i32
+    } else {
+        buf_size_i32(cfg.hotwords_buf)?
+    }
+    RawOnlineRecognizerConfig {
+        feat_config: RawFeatureConfig {
+            sample_rate: cfg.feat_config.sample_rate,
+            feature_dim: cfg.feat_config.feature_dim,
+        },
+        model_config: raw_online_model_config(cfg.model_config)?,
+        decoding_method: to_cstr_ptr(cfg.decoding_method)?,
+        max_active_paths: cfg.max_active_paths,
+        enable_endpoint: if cfg.enable_endpoint { 1i32 } else { 0i32 },
+        rule1_min_trailing_silence: cfg.rule1_min_trailing_silence,
+        rule2_min_trailing_silence: cfg.rule2_min_trailing_silence,
+        rule3_min_utterance_length: cfg.rule3_min_utterance_length,
+        hotwords_file: to_cstr_ptr(cfg.hotwords_file)?,
+        hotwords_score: cfg.hotwords_score,
+        ctc_fst_decoder_config: RawOnlineCtcFstDecoderConfig {
+            graph: to_cstr_ptr(cfg.ctc_fst_decoder_config.graph)?,
+            max_active: cfg.ctc_fst_decoder_config.max_active,
+        },
+        rule_fsts: to_cstr_ptr(cfg.rule_fsts)?,
+        rule_fars: to_cstr_ptr(cfg.rule_fars)?,
+        blank_penalty: cfg.blank_penalty,
+        hotwords_buf: hotwords_buf_ptr,
+        hotwords_buf_size: hotwords_buf_size,
+        hr: RawHomophoneReplacerConfig {
+            dict_dir: to_cstr_ptr(cfg.hr.dict_dir)?,
+            lexicon: to_cstr_ptr(cfg.hr.lexicon)?,
+            rule_fsts: to_cstr_ptr(cfg.hr.rule_fsts)?,
+        },
+    }
+}
+
+/// Create a streaming recognizer from `config`.
+pub fn OnlineRecognizer.create(
+    config: OnlineRecognizerConfig,
+) -> OnlineRecognizer needs { Native } fails { Error } {
+    provide { std.mem.Arena } {
+        let raw: RawOnlineRecognizerConfig = raw_online_recognizer_config(config)?
+        match Native.create_online_recognizer(raw) {
+            .Some(r) => r,
+            .None => fail Error.CreateFailed,
+        }
+    }
+}
+
+/// Create one empty streaming stream.
+pub fn OnlineRecognizer.create_stream(
+    r: OnlineRecognizer,
+) -> OnlineStream needs { Native } fails { Error } {
+    match Native.create_online_stream(r) {
+        .Some(s) => s,
+        .None => fail Error.CreateFailed,
+    }
+}
+
+/// Create one streaming stream with per-stream hotwords.
+pub fn OnlineRecognizer.create_stream_with_hotwords(
+    r: OnlineRecognizer,
+    hotwords: str,
+) -> OnlineStream needs { Native } fails { Error } {
+    provide { std.mem.Arena } {
+        let c_hotwords: std.ffi.CStr = to_cstr(hotwords)?
+        match Native.create_online_stream_with_hotwords(r, c_hotwords) {
+            .Some(s) => s,
+            .None => fail Error.CreateFailed,
+        }
+    }
+}
+
+/// Whether a stream has enough audio to decode one step.
+pub fn OnlineRecognizer.is_ready(
+    r: OnlineRecognizer,
+    stream: OnlineStream,
+) -> bool needs { Native } {
+    Native.is_online_stream_ready(r, stream) != 0i32
+}
+
+/// Decode one step of a stream.
+pub fn OnlineRecognizer.decode(
+    r: OnlineRecognizer,
+    stream: OnlineStream,
+) needs { Native } {
+    Native.decode_online_stream(r, stream)
+}
+
+/// Decode multiple streams in one batch call.
+pub fn OnlineRecognizer.decode_multiple(
+    r: OnlineRecognizer,
+    streams: [OnlineStream],
+) needs { Native } fails { Error } {
+    if streams.len > std.i32.MAX.to_u64() {
+        fail Error.InvalidArgument
+    }
+    let handles: Vec<u64> = Vec.with_capacity(streams.len)
+    for s in streams {
+        handles.push(s.raw)
+    }
+    let rc: i32 = Native.decode_multiple_online_streams(r, handles.view_of())
+    if rc != 1i32 {
+        fail Error.InvalidArgument
+    }
+}
+
+/// Return the raw JSON recognition result for a stream.
+pub fn OnlineRecognizer.get_result_json(
+    r: OnlineRecognizer,
+    stream: OnlineStream,
+) -> str needs { Native } fails { Error } {
+    let c_json: std.ffi.CStr = match Native.get_online_stream_result_as_json(r, stream) {
+        .Some(c) => c,
+        .None => fail Error.NullPointer,
+    }
+    defer Native.destroy_online_stream_result_json(c_json)
+    try {
+        c_json.to_str()?
+    } catch {
+        std.Malformed { .. } => fail Error.InvalidUtf8,
+    }
+}
+
+/// Decode and return the current recognition result for a stream.
+pub fn OnlineRecognizer.get_result(
+    r: OnlineRecognizer,
+    stream: OnlineStream,
+) -> OnlineRecognizerResult needs { Native } fails { Error } {
+    let json: str = r.get_result_json(stream)?
+    try {
+        std.json.decode<OnlineRecognizerResult>(json)?
+    } catch {
+        std.json.Bad { .. } => fail Error.DecodeFailed,
+    }
+}
+
+/// Whether endpoint detection has triggered for a stream.
+pub fn OnlineRecognizer.is_endpoint(
+    r: OnlineRecognizer,
+    stream: OnlineStream,
+) -> bool needs { Native } {
+    Native.online_stream_is_endpoint(r, stream) != 0i32
+}
+
+/// Reset a stream after an endpoint or utterance boundary.
+pub fn OnlineRecognizer.reset(
+    r: OnlineRecognizer,
+    stream: OnlineStream,
+) needs { Native } {
+    Native.online_stream_reset(r, stream)
+}
+
+/// Destroy a recognizer.
+pub fn OnlineRecognizer.close(move r: OnlineRecognizer) needs { Native } {
+    Native.destroy_online_recognizer(r)
+    let OnlineRecognizer { raw } = r
+    let _ = raw
+}
+
+/// Append mono waveform samples to a stream.
+pub fn OnlineStream.accept_waveform(
+    s: OnlineStream,
+    sample_rate: i32,
+    samples: [f32],
+) needs { Native } fails { Error } {
+    if sample_rate <= 0i32 || samples.len > std.i32.MAX.to_u64() {
+        fail Error.InvalidArgument
+    }
+    if samples.len == 0u64 {
+        let dummy: Vec<f32> = Vec.filled(1u64, 0.0f32)
+        Native.accept_waveform_online(s, sample_rate, dummy.view_of(), 0i32)
+    } else {
+        Native.accept_waveform_online(s, sample_rate, samples, samples.len.to_i32())
+    }
+}
+
+/// Signal end-of-input for a stream.
+pub fn OnlineStream.input_finished(s: OnlineStream) needs { Native } {
+    Native.online_stream_input_finished(s)
+}
+
+/// Set a per-stream runtime option.
+pub fn OnlineStream.set_option(
+    s: OnlineStream,
+    key: str,
+    value: str,
+) needs { Native } fails { Error } {
+    provide { std.mem.Arena } {
+        let c_key: std.ffi.CStr = to_cstr(key)?
+        let c_value: std.ffi.CStr = to_cstr(value)?
+        Native.online_stream_set_option(s, c_key, c_value)
+    }
+}
+
+/// Whether a per-stream runtime option exists.
+pub fn OnlineStream.has_option(
+    s: OnlineStream,
+    key: str,
+) -> bool needs { Native } fails { Error } {
+    provide { std.mem.Arena } {
+        let c_key: std.ffi.CStr = to_cstr(key)?
+        Native.online_stream_has_option(s, c_key) != 0i32
+    }
+}
+
+/// Read a per-stream runtime option, or `.None` when it is not set.
+pub fn OnlineStream.get_option(
+    s: OnlineStream,
+    key: str,
+) -> Option<str> needs { Native } fails { Error } {
+    if !s.has_option(key)? {
+        return .None
+    }
+    provide { std.mem.Arena } {
+        let c_key: std.ffi.CStr = to_cstr(key)?
+        match Native.online_stream_get_option(s, c_key) {
+            .None => .None,
+            .Some(c) => .Some(try {
+                c.to_str()?
+            } catch {
+                std.Malformed { .. } => fail Error.InvalidUtf8,
+            }),
+        }
+    }
+}
+
+/// Destroy an online stream.
+pub fn OnlineStream.close(move s: OnlineStream) needs { Native } {
+    Native.destroy_online_stream(s)
+    let OnlineStream { raw } = s
+    let _ = raw
+}

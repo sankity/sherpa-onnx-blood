@@ -1,0 +1,29 @@
+namespace sherpa_onnx
+
+test "native abi check succeeds" {
+    provide { Native } {
+        assert abi_check() == 1
+    }
+}
+
+test "version queries return non-empty strings" {
+    provide { Native } {
+        assert !version().is_empty()
+        assert !git_sha1().is_empty()
+        assert !git_date().is_empty()
+        assert !onnxruntime_version().is_empty()
+    }
+}
+
+test "file_exists detects files and rejects invalid paths" {
+    provide { std.sys.SystemEnv, std.sys.SystemFs, Native } {
+        let tmp: std.r#test.TempDir = std.r#test.TempDir.with_prefix("sherpa-onnx-blood")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let path: str = std.r#test.TempDir.path(tmp)
+        let file: str = "$path/probe.txt"
+        std.sys.write_text(file, "ok")?
+        assert file_exists(file)
+        assert !file_exists("$path/absent.txt")
+        assert !file_exists("bad\0path")
+    }
+}

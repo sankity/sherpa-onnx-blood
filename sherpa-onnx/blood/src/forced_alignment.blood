@@ -1,0 +1,198 @@
+namespace sherpa_onnx
+
+/// Decoding options of a forced aligner.
+@derive(Copy)
+pub struct ForcedAlignmentOptions {
+    pub beam: f32 = 10.0f32
+    pub retry_beam: f32 = 40.0f32
+    pub transition_scale: f32 = 1.0f32
+    pub self_loop_scale: f32 = 0.1f32
+    pub acoustic_scale: f32 = 0.1f32
+}
+
+/// Configuration of a forced aligner.
+pub struct ForcedAlignerConfig {
+    pub model_dir: str = ""
+    pub lexicon: str = ""
+    pub options: ForcedAlignmentOptions = ForcedAlignmentOptions {}
+    pub debug: bool = false
+}
+
+/// One aligned interval: a phone in the "phones" tier or a word in the
+/// "words" tier.
+pub struct ForcedAlignmentInterval {
+    pub start: f32
+    pub end: f32
+    pub text: str
+}
+
+/// One tier of the alignment ("phones" or "words").
+pub struct ForcedAlignmentTier {
+    pub name: str
+    pub intervals: Vec<ForcedAlignmentInterval>
+}
+
+/// Result of one forced alignment.
+pub struct ForcedAlignmentResult {
+    pub duration: f32
+    pub textgrid: str
+    pub tiers: Vec<ForcedAlignmentTier>
+}
+
+/// Forced aligner.
+@repr(transparent)
+pub linear struct ForcedAligner {
+    priv raw: u64
+}
+
+priv fn cstr_to_str(c: std.ffi.CStr) -> Option<str> {
+    try {
+        .Some(c.to_str()?)
+    } catch {
+        std.Malformed { .. } => .None,
+    }
+}
+
+/// Create a forced aligner from `config`.
+pub fn ForcedAligner.create(
+    config: ForcedAlignerConfig,
+) -> ForcedAligner needs { Native } fails { Error } {
+    provide { std.mem.Arena } {
+        let raw: RawForcedAlignerConfig = RawForcedAlignerConfig {
+            model_dir: to_cstr_ptr(config.model_dir)?,
+            lexicon: to_cstr_ptr(config.lexicon)?,
+            options: RawForcedAlignmentOptions {
+                beam: config.options.beam,
+                retry_beam: config.options.retry_beam,
+                transition_scale: config.options.transition_scale,
+                self_loop_scale: config.options.self_loop_scale,
+                acoustic_scale: config.options.acoustic_scale,
+            },
+            debug: if config.debug { 1i32 } else { 0i32 },
+        }
+        match Native.create_forced_aligner(raw) {
+            .Some(a) => a,
+            .None => fail Error.CreateFailed,
+        }
+    }
+}
+
+/// Create an utterance stream for the aligner.
+pub fn ForcedAligner.create_stream(
+    aligner: ForcedAligner,
+) -> OfflineStream needs { Native } fails { Error } {
+    match Native.forced_aligner_create_stream(aligner) {
+        .Some(s) => s,
+        .None => fail Error.CreateFailed,
+    }
+}
+
+/// Align `text` against the waveform accepted by `stream`.
+pub fn ForcedAligner.compute(
+    aligner: ForcedAligner,
+    stream: OfflineStream,
+    text: str,
+) -> ForcedAlignmentResult needs { Native } fails { Error } {
+    provide { std.mem.Arena } {
+        let c_text: std.ffi.CStr = to_cstr(text)?
+        let h: RawForcedAlignmentResultHandle = match Native.forced_aligner_compute(
+            aligner,
+            stream,
+            c_text,
+        ) {
+            .Some(h) => h,
+            .None => fail Error.DecodeFailed,
+        }
+        let bad_meta: bool = false
+        let bad_utf8: bool = false
+        let duration: f32 = 0.0f32
+        let num_tiers: i32 = 0i32
+        let textgrid: str = ""
+        match Native.forced_alignment_meta(h, mut duration, mut num_tiers) {
+            .Some(c) => {
+                match cstr_to_str(c) {
+                    .Some(s) => { textgrid = s },
+                    .None => { bad_utf8 = true },
+                }
+            },
+            .None => { bad_meta = true },
+        }
+        let tiers: Vec<ForcedAlignmentTier> = Vec.new()
+        if !bad_meta && num_tiers >= 0i32 {
+            let nt: u64 = num_tiers.to_u64()
+            let t: u64 = 0u64
+            while t < nt {
+                let num_intervals: i32 = 0i32
+                let name: str = ""
+                match Native.forced_alignment_tier_meta(h, t, mut num_intervals) {
+                    .Some(c) => {
+                        match cstr_to_str(c) {
+                            .Some(s) => { name = s },
+                            .None => { bad_utf8 = true },
+                        }
+                    },
+                    .None => { bad_meta = true },
+                }
+                let intervals: Vec<ForcedAlignmentInterval> = Vec.new()
+                if num_intervals >= 0i32 {
+                    let ni: u64 = num_intervals.to_u64()
+                    let k: u64 = 0u64
+                    while k < ni {
+                        let start: f32 = 0.0f32
+                        let end: f32 = 0.0f32
+                        let iv_text: str = ""
+                        match Native.forced_alignment_interval_get(
+                            h,
+                            t,
+                            k,
+                            mut start,
+                            mut end,
+                        ) {
+                            .Some(c) => {
+                                match cstr_to_str(c) {
+                                    .Some(s) => { iv_text = s },
+                                    .None => { bad_utf8 = true },
+                                }
+                            },
+                            .None => { bad_meta = true },
+                        }
+                        intervals.push(ForcedAlignmentInterval {
+                            start: start,
+                            end: end,
+                            text: iv_text,
+                        })
+                        k += 1u64
+                    }
+                } else {
+                    bad_meta = true
+                }
+                tiers.push(ForcedAlignmentTier {
+                    name: name,
+                    intervals: intervals,
+                })
+                t += 1u64
+            }
+        }
+        Native.destroy_forced_alignment_result(h)
+        let RawForcedAlignmentResultHandle { raw } = h
+        let _ = raw
+        if bad_meta {
+            fail Error.DecodeFailed
+        }
+        if bad_utf8 {
+            fail Error.InvalidUtf8
+        }
+        ForcedAlignmentResult {
+            duration: duration,
+            textgrid: textgrid,
+            tiers: tiers,
+        }
+    }
+}
+
+/// Destroy a forced aligner.
+pub fn ForcedAligner.close(move aligner: ForcedAligner) needs { Native } {
+    Native.destroy_forced_aligner(aligner)
+    let ForcedAligner { raw } = aligner
+    let _ = raw
+}

@@ -1,0 +1,210 @@
+namespace sherpa_onnx
+
+priv fn opt_str_eq(o: Option<str>, want: str) -> bool {
+    match o {
+        .Some(s) => s == want,
+        .None => false,
+    }
+}
+
+test "speaker embedding: raw extractor config layout matches native ABI size" {
+    provide { Native } {
+        assert Native.speaker_embedding_extractor_config_sizeof() > 0u64
+        assert std.mem.size_of<RawSpeakerEmbeddingExtractorConfig>() == Native.speaker_embedding_extractor_config_sizeof()
+    }
+}
+
+test "speaker embedding: extractor config defaults match the C API defaults" {
+    provide { Native } {
+        assert Native.speaker_embedding_extractor_config_sizeof() > 0u64
+        let cfg: SpeakerEmbeddingExtractorConfig =
+            SpeakerEmbeddingExtractorConfig {}
+        assert cfg.model == ""
+        assert cfg.num_threads == 1i32
+        assert !cfg.debug
+        assert cfg.provider == "cpu"
+    }
+}
+
+test "speaker embedding: empty extractor config fails creation" {
+    provide { Native } {
+        let cfg: SpeakerEmbeddingExtractorConfig =
+            SpeakerEmbeddingExtractorConfig {}
+        let err: Error = try {
+            let ex: SpeakerEmbeddingExtractor =
+                SpeakerEmbeddingExtractor.create(cfg)?
+            SpeakerEmbeddingExtractor.close(move ex)
+            Error.NullPointer
+        } catch {
+            e => e,
+        }
+        assert err == Error.CreateFailed
+    }
+}
+
+test "speaker embedding: embedded NUL model path fails with InvalidArgument" {
+    provide { Native } {
+        let cfg: SpeakerEmbeddingExtractorConfig =
+            SpeakerEmbeddingExtractorConfig { model: "bad\0path" }
+        let err: Error = try {
+            let ex: SpeakerEmbeddingExtractor =
+                SpeakerEmbeddingExtractor.create(cfg)?
+            SpeakerEmbeddingExtractor.close(move ex)
+            Error.NullPointer
+        } catch {
+            e => e,
+        }
+        assert err == Error.InvalidArgument
+    }
+}
+
+test "speaker embedding manager: non-positive dim fails with InvalidArgument" {
+    provide { Native } {
+        let zero_err: Error = try {
+            let m: SpeakerEmbeddingManager =
+                SpeakerEmbeddingManager.create(0i32)?
+            SpeakerEmbeddingManager.close(move m)
+            Error.NullPointer
+        } catch {
+            e => e,
+        }
+        assert zero_err == Error.InvalidArgument
+
+        let neg_err: Error = try {
+            let m: SpeakerEmbeddingManager =
+                SpeakerEmbeddingManager.create(-4i32)?
+            SpeakerEmbeddingManager.close(move m)
+            Error.NullPointer
+        } catch {
+            e => e,
+        }
+        assert neg_err == Error.InvalidArgument
+    }
+}
+
+test "speaker embedding manager: end-to-end lifecycle" {
+    provide { Native } {
+        let mgr: SpeakerEmbeddingManager =
+            SpeakerEmbeddingManager.create(4i32)?
+        defer SpeakerEmbeddingManager.close(move mgr)
+        assert mgr.dim() == 4i32
+        assert mgr.num_speakers() == 0i32
+        let empty: Vec<str> = mgr.all_speakers()?
+        assert empty.len() == 0u64
+
+        let added: bool = mgr.add("alice", [1.0f32, 0.0f32, 0.0f32, 0.0f32])?
+        assert added
+        let bob: Vec<Vec<f32>> = Vec.new()
+        bob.push([0.0f32, 1.0f32, 0.0f32, 0.0f32])
+        bob.push([0.0f32, 0.9f32, 0.1f32, 0.0f32])
+        let added_list: bool = mgr.add_list("bob", bob)?
+        assert added_list
+
+        assert mgr.num_speakers() == 2i32
+        let has_alice: bool = mgr.contains("alice")?
+        assert has_alice
+        let has_carol: bool = mgr.contains("carol")?
+        assert !has_carol
+        let names: Vec<str> = mgr.all_speakers()?
+        assert names.len() == 2u64
+        assert names.contains("alice")
+        assert names.contains("bob")
+
+        let alice_emb: Option<Vec<f32>> = mgr.get_embedding("alice")?
+        let alice_len: u64 = match alice_emb {
+            .Some(v) => v.len(),
+            .None => 0u64,
+        }
+        assert alice_len == 4u64
+        let carol_emb: Option<Vec<f32>> = mgr.get_embedding("carol")?
+        assert carol_emb.is_none()
+
+        let v1: Vec<f32> = Vec.with_capacity(4u64)
+        v1.push(0.99f32)
+        v1.push(0.05f32)
+        v1.push(0.0f32)
+        v1.push(0.0f32)
+        let verify_ok: bool = mgr.verify("alice", v1.view_of(), 0.5f32)?
+        assert verify_ok
+        let verify_bad: bool =
+            mgr.verify("alice", [0.0f32, 1.0f32, 0.0f32, 0.0f32], 0.5f32)?
+        assert !verify_bad
+
+        let found: Option<str> = mgr.search(v1.view_of(), 0.5f32)?
+        assert opt_str_eq(found, "alice")
+        let not_found: Option<str> =
+            mgr.search([0.0f32, 0.0f32, 1.0f32, 0.0f32], 0.9f32)?
+        assert not_found.is_none()
+
+        let matches: Vec<SpeakerMatch> =
+            mgr.best_matches([0.7f32, 0.7f32, 0.0f32, 0.0f32], 0.5f32, 2i32)?
+        assert matches.len() == 2u64
+        let seen_alice: bool = false
+        let seen_bob: bool = false
+        for m in matches {
+            assert std.f32.is_finite(m.score)
+            if m.name == "alice" {
+                seen_alice = true
+            } else if m.name == "bob" {
+                seen_bob = true
+            } else {
+                assert false
+            }
+        }
+        assert seen_alice && seen_bob
+
+        let bad_add: Error = try {
+            let ok: bool = mgr.add("carol", [1.0f32, 2.0f32])?
+            assert ok
+            Error.NullPointer
+        } catch {
+            e => e,
+        }
+        assert bad_add == Error.InvalidArgument
+
+        let bad_rows: Vec<Vec<f32>> = Vec.new()
+        bad_rows.push([1.0f32, 2.0f32])
+        let bad_add_list: Error = try {
+            let ok: bool = mgr.add_list("carol", bad_rows)?
+            assert ok
+            Error.NullPointer
+        } catch {
+            e => e,
+        }
+        assert bad_add_list == Error.InvalidArgument
+
+        let bad_search: Error = try {
+            let r: Option<str> = mgr.search([1.0f32, 2.0f32], 0.5f32)?
+            let _ = r
+            Error.NullPointer
+        } catch {
+            e => e,
+        }
+        assert bad_search == Error.InvalidArgument
+
+        let bad_best: Error = try {
+            let r: Vec<SpeakerMatch> =
+                mgr.best_matches([1.0f32, 2.0f32], 0.5f32, 2i32)?
+            let _ = r
+            Error.NullPointer
+        } catch {
+            e => e,
+        }
+        assert bad_best == Error.InvalidArgument
+
+        let bad_verify: Error = try {
+            let ok: bool = mgr.verify("alice", [1.0f32, 2.0f32], 0.5f32)?
+            assert ok
+            Error.NullPointer
+        } catch {
+            e => e,
+        }
+        assert bad_verify == Error.InvalidArgument
+
+        let removed: bool = mgr.remove("alice")?
+        assert removed
+        let removed_again: bool = mgr.remove("alice")?
+        assert !removed_again
+        assert mgr.num_speakers() == 1i32
+    }
+}

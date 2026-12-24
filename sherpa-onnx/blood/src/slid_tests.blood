@@ -1,0 +1,56 @@
+namespace sherpa_onnx
+
+test "slid: raw config layout matches native ABI size" {
+    provide { Native } {
+        assert Native.slid_config_sizeof() > 0u64
+        assert std.mem.size_of<RawSpokenLanguageIdentificationConfig>() == Native.slid_config_sizeof()
+    }
+}
+
+test "slid: config defaults match the C API defaults" {
+    provide { Native } {
+        assert Native.slid_config_sizeof() > 0u64
+        let cfg: SpokenLanguageIdentificationConfig =
+            SpokenLanguageIdentificationConfig {}
+        assert cfg.whisper.encoder == ""
+        assert cfg.whisper.decoder == ""
+        assert cfg.whisper.tail_paddings == -1i32
+        assert cfg.num_threads == 1i32
+        assert !cfg.debug
+        assert cfg.provider == "cpu"
+    }
+}
+
+test "slid: empty config fails creation" {
+    provide { Native } {
+        let cfg: SpokenLanguageIdentificationConfig =
+            SpokenLanguageIdentificationConfig {}
+        let err: Error = try {
+            let slid: SpokenLanguageIdentification = SpokenLanguageIdentification.create(cfg)?
+            SpokenLanguageIdentification.close(move slid)
+            Error.NullPointer
+        } catch {
+            e => e,
+        }
+        assert err == Error.CreateFailed
+    }
+}
+
+test "slid: embedded NUL encoder path fails with InvalidArgument" {
+    provide { Native } {
+        let cfg: SpokenLanguageIdentificationConfig =
+            SpokenLanguageIdentificationConfig {
+                whisper: SpokenLanguageIdentificationWhisperConfig {
+                    encoder: "bad\0path",
+                },
+            }
+        let err: Error = try {
+            let slid: SpokenLanguageIdentification = SpokenLanguageIdentification.create(cfg)?
+            SpokenLanguageIdentification.close(move slid)
+            Error.NullPointer
+        } catch {
+            e => e,
+        }
+        assert err == Error.InvalidArgument
+    }
+}

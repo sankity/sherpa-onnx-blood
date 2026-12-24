@@ -1,0 +1,54 @@
+namespace sherpa_onnx
+
+test "forced alignment: raw config layout matches the native ABI size" {
+    provide { Native } {
+        assert Native.forced_aligner_config_sizeof() > 0u64
+        assert std.mem.size_of<RawForcedAlignerConfig>() ==
+            Native.forced_aligner_config_sizeof()
+        assert std.mem.size_of<RawForcedAlignmentOptions>() == 20u64
+    }
+}
+
+test "forced alignment: config defaults match the C API defaults" {
+    provide { Native } {
+        assert Native.forced_aligner_config_sizeof() > 0u64
+        let cfg: ForcedAlignerConfig = ForcedAlignerConfig {}
+        assert cfg.model_dir == ""
+        assert cfg.lexicon == ""
+        assert cfg.options.beam == 10.0f32
+        assert cfg.options.retry_beam == 40.0f32
+        assert cfg.options.transition_scale == 1.0f32
+        assert cfg.options.self_loop_scale == 0.1f32
+        assert cfg.options.acoustic_scale == 0.1f32
+        assert !cfg.debug
+    }
+}
+
+test "forced alignment: empty config fails creation" {
+    provide { Native } {
+        let cfg: ForcedAlignerConfig = ForcedAlignerConfig {}
+        let err: Error = try {
+            let aligner: ForcedAligner = ForcedAligner.create(cfg)?
+            ForcedAligner.close(move aligner)
+            Error.NullPointer
+        } catch {
+            e => e,
+        }
+        assert err == Error.CreateFailed
+    }
+}
+
+test "forced alignment: embedded NUL model_dir fails with InvalidArgument" {
+    provide { Native } {
+        let cfg: ForcedAlignerConfig =
+            ForcedAlignerConfig { model_dir: "bad\0path" }
+        let err: Error = try {
+            let aligner: ForcedAligner = ForcedAligner.create(cfg)?
+            ForcedAligner.close(move aligner)
+            Error.NullPointer
+        } catch {
+            e => e,
+        }
+        assert err == Error.InvalidArgument
+    }
+}

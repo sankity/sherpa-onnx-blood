@@ -1,0 +1,554 @@
+namespace sherpa_onnx
+
+/// Non-streaming transducer model configuration.
+pub struct OfflineTransducerModelConfig {
+    pub encoder: str = ""
+    pub decoder: str = ""
+    pub joiner: str = ""
+}
+
+/// Non-streaming Paraformer model configuration.
+pub struct OfflineParaformerModelConfig {
+    pub model: str = ""
+}
+
+/// Non-streaming NeMo encoder-decoder CTC model configuration.
+pub struct OfflineNemoEncDecCtcModelConfig {
+    pub model: str = ""
+}
+
+/// Non-streaming Whisper model configuration.
+pub struct OfflineWhisperModelConfig {
+    pub encoder: str = ""
+    pub decoder: str = ""
+    pub language: str = ""
+    pub task: str = "transcribe"
+    pub tail_paddings: i32 = -1i32
+    pub enable_token_timestamps: bool = false
+    pub enable_segment_timestamps: bool = false
+}
+
+/// Canary model configuration.
+pub struct OfflineCanaryModelConfig {
+    pub encoder: str = ""
+    pub decoder: str = ""
+    pub src_lang: str = ""
+    pub tgt_lang: str = ""
+    pub use_pnc: bool = true
+}
+
+/// Cohere Transcribe model configuration.
+pub struct OfflineCohereTranscribeModelConfig {
+    pub encoder: str = ""
+    pub decoder: str = ""
+    pub language: str = ""
+    pub use_punct: bool = true
+    pub use_itn: bool = true
+}
+
+/// FireRed ASR transducer model configuration.
+pub struct OfflineFireRedAsrModelConfig {
+    pub encoder: str = ""
+    pub decoder: str = ""
+}
+
+/// FireRed ASR CTC model configuration.
+pub struct OfflineFireRedAsrCtcModelConfig {
+    pub model: str = ""
+}
+
+/// w2v-BERT 2.0 CTC model configuration.
+pub struct OfflineW2vBertCtcModelConfig {
+    pub model: str = ""
+}
+
+/// Moonshine model configuration.
+pub struct OfflineMoonshineModelConfig {
+    pub preprocessor: str = ""
+    pub encoder: str = ""
+    pub uncached_decoder: str = ""
+    pub cached_decoder: str = ""
+    pub merged_decoder: str = ""
+}
+
+/// TDNN model configuration.
+pub struct OfflineTdnnModelConfig {
+    pub model: str = ""
+}
+
+/// SenseVoice model configuration.
+pub struct OfflineSenseVoiceModelConfig {
+    pub model: str = ""
+    pub language: str = ""
+    pub use_itn: bool = false
+}
+
+/// Dolphin model configuration.
+pub struct OfflineDolphinModelConfig {
+    pub model: str = ""
+}
+
+/// Offline Zipformer CTC model configuration.
+pub struct OfflineZipformerCtcModelConfig {
+    pub model: str = ""
+}
+
+/// Offline WeNet CTC model configuration.
+pub struct OfflineWenetCtcModelConfig {
+    pub model: str = ""
+}
+
+/// Omnilingual offline CTC model configuration.
+pub struct OfflineOmnilingualAsrCtcModelConfig {
+    pub model: str = ""
+}
+
+/// MedASR offline CTC model configuration.
+pub struct OfflineMedAsrCtcModelConfig {
+    pub model: str = ""
+}
+
+/// FunASR Nano model configuration.
+pub struct OfflineFunASRNanoModelConfig {
+    pub encoder_adaptor: str = ""
+    pub llm: str = ""
+    pub embedding: str = ""
+    pub tokenizer: str = ""
+    pub system_prompt: str = "You are a helpful assistant."
+    pub user_prompt: str = "语音转写："
+    pub max_new_tokens: i32 = 512i32
+    pub temperature: f32 = 1e-6f32
+    pub top_p: f32 = 0.8f32
+    pub seed: i32 = 42i32
+    pub language: str = ""
+    pub itn: bool = true
+    pub hotwords: str = ""
+}
+
+/// Qwen3-ASR model configuration.
+pub struct OfflineQwen3ASRModelConfig {
+    pub conv_frontend: str = ""
+    pub encoder: str = ""
+    pub decoder: str = ""
+    pub tokenizer: str = ""
+    pub max_total_len: i32 = 512i32
+    pub max_new_tokens: i32 = 128i32
+    pub temperature: f32 = 1e-6f32
+    pub top_p: f32 = 0.8f32
+    pub seed: i32 = 42i32
+    pub hotwords: str = ""
+}
+
+/// Offline language model configuration.
+pub struct OfflineLMConfig {
+    pub model: str = ""
+    pub scale: f32 = 1.0f32
+}
+
+/// Model configuration shared by offline ASR recognizers.
+pub struct OfflineModelConfig {
+    pub transducer: OfflineTransducerModelConfig = OfflineTransducerModelConfig {}
+    pub paraformer: OfflineParaformerModelConfig = OfflineParaformerModelConfig {}
+    pub nemo_ctc: OfflineNemoEncDecCtcModelConfig = OfflineNemoEncDecCtcModelConfig {}
+    pub whisper: OfflineWhisperModelConfig = OfflineWhisperModelConfig {}
+    pub tdnn: OfflineTdnnModelConfig = OfflineTdnnModelConfig {}
+    pub tokens: str = ""
+    pub num_threads: i32 = 1i32
+    pub debug: bool = false
+    pub provider: str = "cpu"
+    pub model_type: str = ""
+    pub modeling_unit: str = "cjkchar"
+    pub bpe_vocab: str = ""
+    pub telespeech_ctc: str = ""
+    pub sense_voice: OfflineSenseVoiceModelConfig = OfflineSenseVoiceModelConfig {}
+    pub moonshine: OfflineMoonshineModelConfig = OfflineMoonshineModelConfig {}
+    pub fire_red_asr: OfflineFireRedAsrModelConfig = OfflineFireRedAsrModelConfig {}
+    pub dolphin: OfflineDolphinModelConfig = OfflineDolphinModelConfig {}
+    pub zipformer_ctc: OfflineZipformerCtcModelConfig = OfflineZipformerCtcModelConfig {}
+    pub canary: OfflineCanaryModelConfig = OfflineCanaryModelConfig {}
+    pub wenet_ctc: OfflineWenetCtcModelConfig = OfflineWenetCtcModelConfig {}
+    pub omnilingual: OfflineOmnilingualAsrCtcModelConfig = OfflineOmnilingualAsrCtcModelConfig {}
+    pub medasr: OfflineMedAsrCtcModelConfig = OfflineMedAsrCtcModelConfig {}
+    pub funasr_nano: OfflineFunASRNanoModelConfig = OfflineFunASRNanoModelConfig {}
+    pub fire_red_asr_ctc: OfflineFireRedAsrCtcModelConfig = OfflineFireRedAsrCtcModelConfig {}
+    pub qwen3_asr: OfflineQwen3ASRModelConfig = OfflineQwen3ASRModelConfig {}
+    pub cohere_transcribe: OfflineCohereTranscribeModelConfig = OfflineCohereTranscribeModelConfig {}
+    pub w2v_bert_ctc: OfflineW2vBertCtcModelConfig = OfflineW2vBertCtcModelConfig {}
+    pub kaldi: KaldiModelConfig = KaldiModelConfig {}
+}
+
+/// Top-level configuration for an offline ASR recognizer.
+pub struct OfflineRecognizerConfig {
+    pub feat_config: FeatureConfig = FeatureConfig {}
+    pub model_config: OfflineModelConfig = OfflineModelConfig {}
+    pub lm_config: OfflineLMConfig = OfflineLMConfig {}
+    pub decoding_method: str = "greedy_search"
+    pub max_active_paths: i32 = 4i32
+    pub hotwords_file: str = ""
+    pub hotwords_score: f32 = 1.5f32
+    pub rule_fsts: str = ""
+    pub rule_fars: str = ""
+    pub blank_penalty: f32 = 0.0f32
+    pub hr: HomophoneReplacerConfig = HomophoneReplacerConfig {}
+    pub ctc_fst_decoder_config: OfflineCtcFstDecoderConfig = OfflineCtcFstDecoderConfig {}
+}
+
+/// Probability of one language from a language identification pass.
+@derive(std.Json)
+pub struct LangProb {
+    pub lang: str = ""
+    pub prob: f32 = 0.0f32
+}
+
+/// Recognition result returned by `OfflineStream.get_result`.
+@derive(std.Json)
+pub struct OfflineRecognizerResult {
+    pub text: str = ""
+    pub tokens: Vec<str> = []
+    pub timestamps: Vec<f32> = []
+    pub durations: Vec<f32> = []
+    pub lang: str = ""
+    pub lang_probs: Vec<LangProb> = []
+    pub emotion: str = ""
+    pub event: str = ""
+    pub ys_log_probs: Vec<f32> = []
+    pub words: Vec<i32> = []
+    pub segment_timestamps: Vec<f32> = []
+    pub segment_durations: Vec<f32> = []
+    pub segment_texts: Vec<str> = []
+}
+
+/// Offline speech recognizer.
+@repr(transparent)
+pub linear struct OfflineRecognizer {
+    priv raw: u64,
+}
+
+/// Input stream for an offline recognizer.
+@repr(transparent)
+pub linear struct OfflineStream {
+    priv raw: u64,
+}
+
+priv fn raw_recognizer_config(
+    cfg: OfflineRecognizerConfig,
+) -> RawOfflineRecognizerConfig needs { std.mem.Arena } fails { Error } {
+    RawOfflineRecognizerConfig {
+        feat_config: RawFeatureConfig {
+            sample_rate: cfg.feat_config.sample_rate,
+            feature_dim: cfg.feat_config.feature_dim,
+        },
+        model_config: RawOfflineModelConfig {
+            transducer: RawOfflineTransducerModelConfig {
+                encoder: to_cstr_ptr(cfg.model_config.transducer.encoder)?,
+                decoder: to_cstr_ptr(cfg.model_config.transducer.decoder)?,
+                joiner: to_cstr_ptr(cfg.model_config.transducer.joiner)?,
+            },
+            paraformer: RawOfflineParaformerModelConfig {
+                model: to_cstr_ptr(cfg.model_config.paraformer.model)?,
+            },
+            nemo_ctc: RawOfflineNemoEncDecCtcModelConfig {
+                model: to_cstr_ptr(cfg.model_config.nemo_ctc.model)?,
+            },
+            whisper: RawOfflineWhisperModelConfig {
+                encoder: to_cstr_ptr(cfg.model_config.whisper.encoder)?,
+                decoder: to_cstr_ptr(cfg.model_config.whisper.decoder)?,
+                language: to_cstr_ptr(cfg.model_config.whisper.language)?,
+                task: to_cstr_ptr(cfg.model_config.whisper.task)?,
+                tail_paddings: cfg.model_config.whisper.tail_paddings,
+                enable_token_timestamps: if cfg.model_config.whisper.enable_token_timestamps { 1i32 } else { 0i32 },
+                enable_segment_timestamps: if cfg.model_config.whisper.enable_segment_timestamps { 1i32 } else { 0i32 },
+            },
+            tdnn: RawOfflineTdnnModelConfig {
+                model: to_cstr_ptr(cfg.model_config.tdnn.model)?,
+            },
+            tokens: to_cstr_ptr(cfg.model_config.tokens)?,
+            num_threads: cfg.model_config.num_threads,
+            debug: if cfg.model_config.debug { 1i32 } else { 0i32 },
+            provider: to_cstr_ptr(cfg.model_config.provider)?,
+            model_type: to_cstr_ptr(cfg.model_config.model_type)?,
+            modeling_unit: to_cstr_ptr(cfg.model_config.modeling_unit)?,
+            bpe_vocab: to_cstr_ptr(cfg.model_config.bpe_vocab)?,
+            telespeech_ctc: to_cstr_ptr(cfg.model_config.telespeech_ctc)?,
+            sense_voice: RawOfflineSenseVoiceModelConfig {
+                model: to_cstr_ptr(cfg.model_config.sense_voice.model)?,
+                language: to_cstr_ptr(cfg.model_config.sense_voice.language)?,
+                use_itn: if cfg.model_config.sense_voice.use_itn { 1i32 } else { 0i32 },
+            },
+            moonshine: RawOfflineMoonshineModelConfig {
+                preprocessor: to_cstr_ptr(cfg.model_config.moonshine.preprocessor)?,
+                encoder: to_cstr_ptr(cfg.model_config.moonshine.encoder)?,
+                uncached_decoder: to_cstr_ptr(cfg.model_config.moonshine.uncached_decoder)?,
+                cached_decoder: to_cstr_ptr(cfg.model_config.moonshine.cached_decoder)?,
+                merged_decoder: to_cstr_ptr(cfg.model_config.moonshine.merged_decoder)?,
+            },
+            fire_red_asr: RawOfflineFireRedAsrModelConfig {
+                encoder: to_cstr_ptr(cfg.model_config.fire_red_asr.encoder)?,
+                decoder: to_cstr_ptr(cfg.model_config.fire_red_asr.decoder)?,
+            },
+            dolphin: RawOfflineDolphinModelConfig {
+                model: to_cstr_ptr(cfg.model_config.dolphin.model)?,
+            },
+            zipformer_ctc: RawOfflineZipformerCtcModelConfig {
+                model: to_cstr_ptr(cfg.model_config.zipformer_ctc.model)?,
+            },
+            canary: RawOfflineCanaryModelConfig {
+                encoder: to_cstr_ptr(cfg.model_config.canary.encoder)?,
+                decoder: to_cstr_ptr(cfg.model_config.canary.decoder)?,
+                src_lang: to_cstr_ptr(cfg.model_config.canary.src_lang)?,
+                tgt_lang: to_cstr_ptr(cfg.model_config.canary.tgt_lang)?,
+                use_pnc: if cfg.model_config.canary.use_pnc { 1i32 } else { 0i32 },
+            },
+            wenet_ctc: RawOfflineWenetCtcModelConfig {
+                model: to_cstr_ptr(cfg.model_config.wenet_ctc.model)?,
+            },
+            omnilingual: RawOfflineOmnilingualAsrCtcModelConfig {
+                model: to_cstr_ptr(cfg.model_config.omnilingual.model)?,
+            },
+            medasr: RawOfflineMedAsrCtcModelConfig {
+                model: to_cstr_ptr(cfg.model_config.medasr.model)?,
+            },
+            funasr_nano: RawOfflineFunASRNanoModelConfig {
+                encoder_adaptor: to_cstr_ptr(cfg.model_config.funasr_nano.encoder_adaptor)?,
+                llm: to_cstr_ptr(cfg.model_config.funasr_nano.llm)?,
+                embedding: to_cstr_ptr(cfg.model_config.funasr_nano.embedding)?,
+                tokenizer: to_cstr_ptr(cfg.model_config.funasr_nano.tokenizer)?,
+                system_prompt: to_cstr_ptr(cfg.model_config.funasr_nano.system_prompt)?,
+                user_prompt: to_cstr_ptr(cfg.model_config.funasr_nano.user_prompt)?,
+                max_new_tokens: cfg.model_config.funasr_nano.max_new_tokens,
+                temperature: cfg.model_config.funasr_nano.temperature,
+                top_p: cfg.model_config.funasr_nano.top_p,
+                seed: cfg.model_config.funasr_nano.seed,
+                language: to_cstr_ptr(cfg.model_config.funasr_nano.language)?,
+                itn: if cfg.model_config.funasr_nano.itn { 1i32 } else { 0i32 },
+                hotwords: to_cstr_ptr(cfg.model_config.funasr_nano.hotwords)?,
+            },
+            fire_red_asr_ctc: RawOfflineFireRedAsrCtcModelConfig {
+                model: to_cstr_ptr(cfg.model_config.fire_red_asr_ctc.model)?,
+            },
+            qwen3_asr: RawOfflineQwen3ASRModelConfig {
+                conv_frontend: to_cstr_ptr(cfg.model_config.qwen3_asr.conv_frontend)?,
+                encoder: to_cstr_ptr(cfg.model_config.qwen3_asr.encoder)?,
+                decoder: to_cstr_ptr(cfg.model_config.qwen3_asr.decoder)?,
+                tokenizer: to_cstr_ptr(cfg.model_config.qwen3_asr.tokenizer)?,
+                max_total_len: cfg.model_config.qwen3_asr.max_total_len,
+                max_new_tokens: cfg.model_config.qwen3_asr.max_new_tokens,
+                temperature: cfg.model_config.qwen3_asr.temperature,
+                top_p: cfg.model_config.qwen3_asr.top_p,
+                seed: cfg.model_config.qwen3_asr.seed,
+                hotwords: to_cstr_ptr(cfg.model_config.qwen3_asr.hotwords)?,
+            },
+            cohere_transcribe: RawOfflineCohereTranscribeModelConfig {
+                encoder: to_cstr_ptr(cfg.model_config.cohere_transcribe.encoder)?,
+                decoder: to_cstr_ptr(cfg.model_config.cohere_transcribe.decoder)?,
+                language: to_cstr_ptr(cfg.model_config.cohere_transcribe.language)?,
+                use_punct: if cfg.model_config.cohere_transcribe.use_punct { 1i32 } else { 0i32 },
+                use_itn: if cfg.model_config.cohere_transcribe.use_itn { 1i32 } else { 0i32 },
+            },
+            w2v_bert_ctc: RawOfflineW2vBertCtcModelConfig {
+                model: to_cstr_ptr(cfg.model_config.w2v_bert_ctc.model)?,
+            },
+            kaldi: RawKaldiModelConfig {
+                model_dir: to_cstr_ptr(cfg.model_config.kaldi.model_dir)?,
+            },
+        },
+        lm_config: RawOfflineLMConfig {
+            model: to_cstr_ptr(cfg.lm_config.model)?,
+            scale: cfg.lm_config.scale,
+        },
+        decoding_method: to_cstr_ptr(cfg.decoding_method)?,
+        max_active_paths: cfg.max_active_paths,
+        hotwords_file: to_cstr_ptr(cfg.hotwords_file)?,
+        hotwords_score: cfg.hotwords_score,
+        rule_fsts: to_cstr_ptr(cfg.rule_fsts)?,
+        rule_fars: to_cstr_ptr(cfg.rule_fars)?,
+        blank_penalty: cfg.blank_penalty,
+        hr: RawHomophoneReplacerConfig {
+            dict_dir: to_cstr_ptr(cfg.hr.dict_dir)?,
+            lexicon: to_cstr_ptr(cfg.hr.lexicon)?,
+            rule_fsts: to_cstr_ptr(cfg.hr.rule_fsts)?,
+        },
+        ctc_fst_decoder_config: RawOfflineCtcFstDecoderConfig {
+            graph: to_cstr_ptr(cfg.ctc_fst_decoder_config.graph)?,
+            max_active: cfg.ctc_fst_decoder_config.max_active,
+        },
+    }
+}
+
+/// Create a recognizer from `config`.
+pub fn OfflineRecognizer.create(
+    config: OfflineRecognizerConfig,
+) -> OfflineRecognizer needs { Native } fails { Error } {
+    provide { std.mem.Arena } {
+        let raw: RawOfflineRecognizerConfig = raw_recognizer_config(config)?
+        match Native.create_offline_recognizer(raw) {
+            .Some(r) => r,
+            .None => fail Error.CreateFailed,
+        }
+    }
+}
+
+/// Update an existing recognizer's configuration.
+pub fn OfflineRecognizer.set_config(
+    r: OfflineRecognizer,
+    config: OfflineRecognizerConfig,
+) needs { Native } fails { Error } {
+    provide { std.mem.Arena } {
+        let raw: RawOfflineRecognizerConfig = raw_recognizer_config(config)?
+        Native.offline_recognizer_set_config(r, raw)
+    }
+}
+
+/// Create one empty offline stream.
+pub fn OfflineRecognizer.create_stream(
+    r: OfflineRecognizer,
+) -> OfflineStream needs { Native } fails { Error } {
+    match Native.create_offline_stream(r) {
+        .Some(s) => s,
+        .None => fail Error.CreateFailed,
+    }
+}
+
+/// Create one offline stream with per-stream hotwords.
+pub fn OfflineRecognizer.create_stream_with_hotwords(
+    r: OfflineRecognizer,
+    hotwords: str,
+) -> OfflineStream needs { Native } fails { Error } {
+    provide { std.mem.Arena } {
+        let c_hotwords: std.ffi.CStr = to_cstr(hotwords)?
+        match Native.create_offline_stream_with_hotwords(r, c_hotwords) {
+            .Some(s) => s,
+            .None => fail Error.CreateFailed,
+        }
+    }
+}
+
+/// Decode one stream.
+pub fn OfflineRecognizer.decode(
+    r: OfflineRecognizer,
+    stream: OfflineStream,
+) needs { Native } {
+    Native.decode_offline_stream(r, stream)
+}
+
+/// Decode multiple streams in one batch call.
+pub fn OfflineRecognizer.decode_multiple(
+    r: OfflineRecognizer,
+    streams: [OfflineStream],
+) needs { Native } fails { Error } {
+    if streams.len > std.i32.MAX.to_u64() {
+        fail Error.InvalidArgument
+    }
+    let handles: Vec<u64> = Vec.with_capacity(streams.len)
+    for s in streams {
+        handles.push(s.raw)
+    }
+    let rc: i32 = Native.decode_multiple_offline_streams(r, handles.view_of())
+    if rc != 1i32 {
+        fail Error.InvalidArgument
+    }
+}
+
+/// Destroy a recognizer.
+pub fn OfflineRecognizer.close(move r: OfflineRecognizer) needs { Native } {
+    Native.destroy_offline_recognizer(r)
+    let OfflineRecognizer { raw } = r
+    let _ = raw
+}
+
+/// Append mono waveform samples to a stream.
+pub fn OfflineStream.accept_waveform(
+    s: OfflineStream,
+    sample_rate: i32,
+    samples: [f32],
+) needs { Native } fails { Error } {
+    if sample_rate <= 0i32 || samples.len > std.i32.MAX.to_u64() {
+        fail Error.InvalidArgument
+    }
+    if samples.len == 0u64 {
+        let dummy: Vec<f32> = Vec.filled(1u64, 0.0f32)
+        Native.accept_waveform_offline(s, sample_rate, dummy.view_of(), 0i32)
+    } else {
+        Native.accept_waveform_offline(s, sample_rate, samples, samples.len.to_i32())
+    }
+}
+
+/// Set a per-stream runtime option.
+pub fn OfflineStream.set_option(
+    s: OfflineStream,
+    key: str,
+    value: str,
+) needs { Native } fails { Error } {
+    provide { std.mem.Arena } {
+        let c_key: std.ffi.CStr = to_cstr(key)?
+        let c_value: std.ffi.CStr = to_cstr(value)?
+        Native.offline_stream_set_option(s, c_key, c_value)
+    }
+}
+
+/// Whether a per-stream runtime option exists.
+pub fn OfflineStream.has_option(
+    s: OfflineStream,
+    key: str,
+) -> bool needs { Native } fails { Error } {
+    provide { std.mem.Arena } {
+        let c_key: std.ffi.CStr = to_cstr(key)?
+        Native.offline_stream_has_option(s, c_key) != 0i32
+    }
+}
+
+/// Read a per-stream runtime option, or `.None` when it is not set.
+pub fn OfflineStream.get_option(
+    s: OfflineStream,
+    key: str,
+) -> Option<str> needs { Native } fails { Error } {
+    if !s.has_option(key)? {
+        return .None
+    }
+    provide { std.mem.Arena } {
+        let c_key: std.ffi.CStr = to_cstr(key)?
+        match Native.offline_stream_get_option(s, c_key) {
+            .None => .None,
+            .Some(c) => .Some(try {
+                c.to_str()?
+            } catch {
+                std.Malformed { .. } => fail Error.InvalidUtf8,
+            }),
+        }
+    }
+}
+
+/// Return the raw JSON recognition result for a stream.
+pub fn OfflineStream.get_result_json(
+    s: OfflineStream,
+) -> str needs { Native } fails { Error } {
+    let c_json: std.ffi.CStr = match Native.get_offline_stream_result_as_json(s) {
+        .Some(c) => c,
+        .None => fail Error.NullPointer,
+    }
+    defer Native.destroy_offline_stream_result_json(c_json)
+    try {
+        c_json.to_str()?
+    } catch {
+        std.Malformed { .. } => fail Error.InvalidUtf8,
+    }
+}
+
+/// Decode and return the recognition result for a stream.
+pub fn OfflineStream.get_result(
+    s: OfflineStream,
+) -> OfflineRecognizerResult needs { Native } fails { Error } {
+    let json: str = s.get_result_json()?
+    try {
+        std.json.decode<OfflineRecognizerResult>(json)?
+    } catch {
+        std.json.Bad { .. } => fail Error.DecodeFailed,
+    }
+}
+
+/// Destroy an offline stream.
+pub fn OfflineStream.close(move s: OfflineStream) needs { Native } {
+    Native.destroy_offline_stream(s)
+    let OfflineStream { raw } = s
+    let _ = raw
+}

@@ -1,0 +1,71 @@
+namespace sherpa_onnx
+
+test "diarization: raw config layouts match the native ABI sizes" {
+    provide { Native } {
+        assert Native.offline_diarization_config_sizeof() > 0u64
+        assert std.mem.size_of<RawOfflineSpeakerDiarizationConfig>() ==
+            Native.offline_diarization_config_sizeof()
+        assert std.mem.size_of<OfflineSpeakerDiarizationSegment>() == 16u64
+        assert std.mem.size_of<RawOfflineDiarizationMeta>() == 8u64
+    }
+}
+
+test "diarization: config defaults match the C API defaults" {
+    provide { Native } {
+        assert Native.offline_diarization_config_sizeof() > 0u64
+        let offline: OfflineSpeakerDiarizationConfig =
+            OfflineSpeakerDiarizationConfig {}
+        assert offline.segmentation.pyannote.model == ""
+        assert offline.segmentation.pyannote.window_shift_ratio == 0.1f32
+        assert offline.segmentation.num_threads == 1i32
+        assert !offline.segmentation.debug
+        assert offline.segmentation.provider == "cpu"
+        assert offline.embedding.model == ""
+        assert offline.embedding.num_threads == 1i32
+        assert !offline.embedding.debug
+        assert offline.embedding.provider == "cpu"
+        assert offline.clustering.num_clusters == -1i32
+        assert offline.clustering.threshold == 0.5f32
+        assert !offline.clustering.compute_confidence
+        assert offline.min_duration_on == 0.3f32
+        assert offline.min_duration_off == 0.5f32
+    }
+}
+
+test "diarization: empty offline config fails creation" {
+    provide { Native } {
+        let cfg: OfflineSpeakerDiarizationConfig =
+            OfflineSpeakerDiarizationConfig {}
+        let err: Error = try {
+            let sd: OfflineSpeakerDiarization =
+                OfflineSpeakerDiarization.create(cfg)?
+            OfflineSpeakerDiarization.close(move sd)
+            Error.NullPointer
+        } catch {
+            e => e,
+        }
+        assert err == Error.CreateFailed
+    }
+}
+
+test "diarization: offline embedded NUL model path fails with InvalidArgument" {
+    provide { Native } {
+        let cfg: OfflineSpeakerDiarizationConfig =
+            OfflineSpeakerDiarizationConfig {
+                segmentation: OfflineSpeakerSegmentationModelConfig {
+                    pyannote: OfflineSpeakerSegmentationPyannoteModelConfig {
+                        model: "bad\0path",
+                    },
+                },
+            }
+        let err: Error = try {
+            let sd: OfflineSpeakerDiarization =
+                OfflineSpeakerDiarization.create(cfg)?
+            OfflineSpeakerDiarization.close(move sd)
+            Error.NullPointer
+        } catch {
+            e => e,
+        }
+        assert err == Error.InvalidArgument
+    }
+}

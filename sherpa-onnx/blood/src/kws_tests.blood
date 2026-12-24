@@ -1,0 +1,81 @@
+namespace sherpa_onnx
+
+test "kws: raw config layout matches native ABI size" {
+    provide { Native } {
+        assert std.mem.size_of<RawKeywordSpotterConfig>() == Native.kws_config_sizeof()
+    }
+}
+
+test "kws: config defaults match the C API defaults" {
+    provide { Native } {
+        assert Native.kws_config_sizeof() > 0u64
+        let cfg: KeywordSpotterConfig = KeywordSpotterConfig {}
+        assert cfg.feat_config.sample_rate == 16000i32
+        assert cfg.feat_config.feature_dim == 80i32
+        assert cfg.model_config.num_threads == 1i32
+        assert !cfg.model_config.debug
+        assert cfg.model_config.provider == "cpu"
+        assert cfg.max_active_paths == 4i32
+        assert cfg.num_trailing_blanks == 1i32
+        assert cfg.keywords_score == 1.0f32
+        assert cfg.keywords_threshold == 0.25f32
+        assert cfg.keywords_file == ""
+        assert cfg.keywords_buf == ""
+    }
+}
+
+test "kws: result JSON decodes a detected keyword" {
+    provide { Native } {
+        assert Native.kws_config_sizeof() > 0u64
+        let json: str = r#"{"start_time": 1.25, "keyword": "演员", "timestamps": [0.24, 0.40, 0.64], "tokens": ["y", "ǎn", "y uán"]}"#
+        let result: KeywordResult = std.json.decode<KeywordResult>(json)?
+        assert (result.start_time - 1.25f32).abs() < 0.001f32
+        assert result.keyword == "演员"
+        assert result.timestamps.len() == 3u64
+        assert (result.timestamps[1] - 0.40f32).abs() < 0.001f32
+        assert result.tokens.len() == 3u64
+        assert result.tokens[2] == "y uán"
+    }
+}
+
+test "kws: empty result JSON decodes to defaults" {
+    provide { Native } {
+        assert Native.kws_config_sizeof() > 0u64
+        let json: str = r#"{"start_time": 0.00, "keyword": "", "timestamps": [], "tokens": []}"#
+        let result: KeywordResult = std.json.decode<KeywordResult>(json)?
+        assert result.start_time == 0.0f32
+        assert result.keyword == ""
+        assert result.timestamps.len() == 0u64
+        assert result.tokens.len() == 0u64
+    }
+}
+
+test "kws: embedded NUL keywords file fails with InvalidArgument" {
+    provide { Native } {
+        let cfg: KeywordSpotterConfig = KeywordSpotterConfig {
+            keywords_file: "bad\0path",
+        }
+        let err: Error = try {
+            let k: KeywordSpotter = KeywordSpotter.create(cfg)?
+            KeywordSpotter.close(move k)
+            Error.NullPointer
+        } catch {
+            e => e,
+        }
+        assert err == Error.InvalidArgument
+    }
+}
+
+test "kws: empty config fails spotter creation" {
+    provide { Native } {
+        let cfg: KeywordSpotterConfig = KeywordSpotterConfig {}
+        let err: Error = try {
+            let k: KeywordSpotter = KeywordSpotter.create(cfg)?
+            KeywordSpotter.close(move k)
+            Error.NullPointer
+        } catch {
+            e => e,
+        }
+        assert err == Error.CreateFailed
+    }
+}

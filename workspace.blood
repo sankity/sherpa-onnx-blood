@@ -1,0 +1,4 @@
+Workspace {
+    members: ["sherpa-onnx/blood", "blood-api-examples"]
+    default: ["sherpa-onnx/blood"]
+}

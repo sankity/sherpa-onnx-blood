@@ -1,0 +1,179 @@
+namespace sherpa_onnx
+
+/// Silero VAD model configuration.
+pub struct SileroVadModelConfig {
+    pub model: str = ""
+    pub threshold: f32 = 0.5f32
+    pub min_silence_duration: f32 = 0.5f32
+    pub min_speech_duration: f32 = 0.25f32
+    pub window_size: i32 = 512i32
+    pub max_speech_duration: f32 = 20.0f32
+}
+
+/// TEN VAD model configuration.
+pub struct TenVadModelConfig {
+    pub model: str = ""
+    pub threshold: f32 = 0.5f32
+    pub min_silence_duration: f32 = 0.5f32
+    pub min_speech_duration: f32 = 0.25f32
+    pub window_size: i32 = 256i32
+    pub max_speech_duration: f32 = 20.0f32
+}
+
+/// Top-level configuration for a voice activity detector.
+pub struct VadModelConfig {
+    pub silero_vad: SileroVadModelConfig = SileroVadModelConfig {}
+    pub sample_rate: i32 = 16000i32
+    pub num_threads: i32 = 1i32
+    pub provider: str = "cpu"
+    pub debug: bool = false
+    pub ten_vad: TenVadModelConfig = TenVadModelConfig {}
+}
+
+/// One detected speech segment.
+pub struct SpeechSegment {
+    pub start: i64
+    pub samples: Vec<f32>
+}
+
+/// Voice activity detector.
+@repr(transparent)
+pub linear struct VoiceActivityDetector {
+    priv raw: u64,
+}
+
+priv fn raw_vad_model_config(
+    cfg: VadModelConfig,
+) -> RawVadModelConfig needs { std.mem.Arena } fails { Error } {
+    RawVadModelConfig {
+        silero_vad: RawSileroVadModelConfig {
+            model: to_cstr_ptr(cfg.silero_vad.model)?,
+            threshold: cfg.silero_vad.threshold,
+            min_silence_duration: cfg.silero_vad.min_silence_duration,
+            min_speech_duration: cfg.silero_vad.min_speech_duration,
+            window_size: cfg.silero_vad.window_size,
+            max_speech_duration: cfg.silero_vad.max_speech_duration,
+        },
+        sample_rate: cfg.sample_rate,
+        num_threads: cfg.num_threads,
+        provider: to_cstr_ptr(cfg.provider)?,
+        debug: if cfg.debug { 1i32 } else { 0i32 },
+        ten_vad: RawTenVadModelConfig {
+            model: to_cstr_ptr(cfg.ten_vad.model)?,
+            threshold: cfg.ten_vad.threshold,
+            min_silence_duration: cfg.ten_vad.min_silence_duration,
+            min_speech_duration: cfg.ten_vad.min_speech_duration,
+            window_size: cfg.ten_vad.window_size,
+            max_speech_duration: cfg.ten_vad.max_speech_duration,
+        },
+    }
+}
+
+priv fn collect_speech_segment(
+    move h: RawSpeechSegmentHandle,
+    meta: RawSpeechSegmentMeta,
+) -> SpeechSegment needs { Native } fails { Error } {
+    let n: u64 = if meta.n < 0i32 { 0u64 } else { meta.n.to_u64() }
+    let out: Vec<f32> = Vec.filled(n, 0.0f32)
+    let rc: i32 = Native.speech_segment_copy_and_free(h, mut out.slice_mut(0, n))
+    let RawSpeechSegmentHandle { raw } = h
+    let _ = raw
+    if meta.n < 0i32 || rc != 1i32 {
+        fail Error.DecodeFailed
+    }
+    SpeechSegment { start: meta.start, samples: out }
+}
+
+/// Create a voice activity detector from `config`.
+pub fn VoiceActivityDetector.create(
+    config: VadModelConfig,
+    buffer_size_in_seconds: f32,
+) -> VoiceActivityDetector needs { Native } fails { Error } {
+    if !std.f32.is_finite(buffer_size_in_seconds) ||
+        buffer_size_in_seconds <= 0.0f32 {
+        fail Error.InvalidArgument
+    }
+    provide { std.mem.Arena } {
+        let raw: RawVadModelConfig = raw_vad_model_config(config)?
+        match Native.create_vad(raw, buffer_size_in_seconds) {
+            .Some(v) => v,
+            .None => fail Error.CreateFailed,
+        }
+    }
+}
+
+/// Feed mono waveform samples to the detector.
+pub fn VoiceActivityDetector.accept_waveform(
+    vad: VoiceActivityDetector,
+    samples: [f32],
+) needs { Native } fails { Error } {
+    if samples.len > std.i32.MAX.to_u64() {
+        fail Error.InvalidArgument
+    }
+    if samples.len == 0u64 {
+        let dummy: Vec<f32> = Vec.filled(1u64, 0.0f32)
+        Native.vad_accept_waveform(vad, dummy.view_of(), 0i32)
+    } else {
+        Native.vad_accept_waveform(vad, samples, samples.len.to_i32())
+    }
+}
+
+/// Whether the detector has no completed speech segment.
+pub fn VoiceActivityDetector.is_empty(
+    vad: VoiceActivityDetector,
+) -> bool needs { Native } {
+    Native.vad_empty(vad) != 0i32
+}
+
+/// Whether speech is currently active.
+pub fn VoiceActivityDetector.is_speech(
+    vad: VoiceActivityDetector,
+) -> bool needs { Native } {
+    Native.vad_detected(vad) != 0i32
+}
+
+/// Remove the first completed speech segment.
+pub fn VoiceActivityDetector.pop(
+    vad: VoiceActivityDetector,
+) needs { Native } {
+    Native.vad_pop(vad)
+}
+
+/// Remove all queued speech segments without resetting detection.
+pub fn VoiceActivityDetector.clear(
+    vad: VoiceActivityDetector,
+) needs { Native } {
+    Native.vad_clear(vad)
+}
+
+/// Copy the first completed speech segment.
+pub fn VoiceActivityDetector.front(
+    vad: VoiceActivityDetector,
+) -> SpeechSegment needs { Native } fails { Error } {
+    let meta: RawSpeechSegmentMeta = RawSpeechSegmentMeta { start: 0i64, n: 0i32 }
+    match Native.vad_front(vad, mut meta) {
+        .Some(h) => collect_speech_segment(move h, meta)?,
+        .None => fail Error.DecodeFailed,
+    }
+}
+
+/// Reset detection and queued segments.
+pub fn VoiceActivityDetector.reset(
+    vad: VoiceActivityDetector,
+) needs { Native } {
+    Native.vad_reset(vad)
+}
+
+/// Flush buffered tail samples and finalize ongoing speech.
+pub fn VoiceActivityDetector.flush(
+    vad: VoiceActivityDetector,
+) needs { Native } {
+    Native.vad_flush(vad)
+}
+
+/// Destroy the detector.
+pub fn VoiceActivityDetector.close(move vad: VoiceActivityDetector) needs { Native } {
+    Native.destroy_voice_activity_detector(vad)
+    let VoiceActivityDetector { raw } = vad
+    let _ = raw
+}

@@ -1,0 +1,10 @@
+namespace blood_api_examples.version
+
+pub fn main() needs { std.sys.Stdio } fails { std.sys.IoError } {
+    provide { sherpa_onnx.Native } {
+        std.sys.Stdio.write_out("sherpa-onnx version: ${sherpa_onnx.version()}\n")?
+        std.sys.Stdio.write_out("git sha1: ${sherpa_onnx.git_sha1()}\n")?
+        std.sys.Stdio.write_out("git date: ${sherpa_onnx.git_date()}\n")?
+        std.sys.Stdio.write_out("onnxruntime version: ${sherpa_onnx.onnxruntime_version()}\n")?
+    }
+}

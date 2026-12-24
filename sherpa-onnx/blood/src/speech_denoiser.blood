@@ -1,0 +1,314 @@
+namespace sherpa_onnx
+
+/// GTCRN speech denoiser model configuration.
+pub struct OfflineSpeechDenoiserGtcrnModelConfig {
+    pub model: str = ""
+}
+
+/// DPDFNet speech denoiser model configuration.
+pub struct OfflineSpeechDenoiserDpdfNetModelConfig {
+    pub model: str = ""
+    pub attenuation_limit_db: f32 = 0.0f32
+}
+
+/// VoxLock target-speaker voice isolation model configuration.
+pub struct OfflineSpeechDenoiserVoxLockModelConfig {
+    pub enroll_model: str = ""
+    pub chunk_model: str = ""
+    pub voice_sample: str = ""
+}
+
+/// Speech denoiser model configuration shared by offline and online APIs.
+pub struct OfflineSpeechDenoiserModelConfig {
+    pub gtcrn: OfflineSpeechDenoiserGtcrnModelConfig = OfflineSpeechDenoiserGtcrnModelConfig {}
+    pub num_threads: i32 = 1i32
+    pub debug: bool = false
+    pub provider: str = "cpu"
+    pub dpdfnet: OfflineSpeechDenoiserDpdfNetModelConfig = OfflineSpeechDenoiserDpdfNetModelConfig {}
+    pub voxlock: OfflineSpeechDenoiserVoxLockModelConfig = OfflineSpeechDenoiserVoxLockModelConfig {}
+}
+
+/// Configuration for offline speech denoising.
+pub struct OfflineSpeechDenoiserConfig {
+    pub model: OfflineSpeechDenoiserModelConfig = OfflineSpeechDenoiserModelConfig {}
+}
+
+/// Configuration for streaming speech denoising.
+pub struct OnlineSpeechDenoiserConfig {
+    pub model: OfflineSpeechDenoiserModelConfig = OfflineSpeechDenoiserModelConfig {}
+}
+
+/// Denoised mono audio.
+pub struct DenoisedAudio {
+    pub samples: Vec<f32>
+    pub sample_rate: i32
+}
+
+/// Save denoised audio to a 16-bit PCM WAVE file.
+pub fn DenoisedAudio.save(
+    audio: DenoisedAudio,
+    filename: str,
+) needs { Native } fails { Error } {
+    write_wave(audio.samples.view_of(), audio.sample_rate, filename)?
+}
+
+/// Offline speech denoiser.
+@repr(transparent)
+pub linear struct OfflineSpeechDenoiser {
+    priv raw: u64,
+}
+
+/// Streaming speech denoiser.
+@repr(transparent)
+pub linear struct OnlineSpeechDenoiser {
+    priv raw: u64,
+}
+
+priv fn raw_speech_denoiser_model_config(
+    cfg: OfflineSpeechDenoiserModelConfig,
+) -> RawOfflineSpeechDenoiserModelConfig needs { std.mem.Arena } fails { Error } {
+    RawOfflineSpeechDenoiserModelConfig {
+        gtcrn: RawOfflineSpeechDenoiserGtcrnModelConfig {
+            model: to_cstr_ptr(cfg.gtcrn.model)?,
+        },
+        num_threads: cfg.num_threads,
+        debug: if cfg.debug { 1i32 } else { 0i32 },
+        provider: to_cstr_ptr(cfg.provider)?,
+        dpdfnet: RawOfflineSpeechDenoiserDpdfNetModelConfig {
+            model: to_cstr_ptr(cfg.dpdfnet.model)?,
+            attenuation_limit_db: cfg.dpdfnet.attenuation_limit_db,
+        },
+        voxlock: RawOfflineSpeechDenoiserVoxLockModelConfig {
+            enroll_model: to_cstr_ptr(cfg.voxlock.enroll_model)?,
+            chunk_model: to_cstr_ptr(cfg.voxlock.chunk_model)?,
+            voice_sample: to_cstr_ptr(cfg.voxlock.voice_sample)?,
+        },
+    }
+}
+
+priv fn denoised_audio_from_handle(
+    move h: RawDenoisedAudioHandle,
+    meta: RawWaveMeta,
+) -> DenoisedAudio needs { Native } fails { Error } {
+    let n: u64 = if meta.num_samples < 0i32 { 0u64 } else { meta.num_samples.to_u64() }
+    let out: Vec<f32> = Vec.filled(n, 0.0f32)
+    let rc: i32 = Native.denoised_audio_copy_and_free(h, mut out.slice_mut(0u64, n))
+    let RawDenoisedAudioHandle { raw } = h
+    let _ = raw
+    if meta.num_samples < 0i32 || rc != 1i32 {
+        fail Error.DecodeFailed
+    }
+    DenoisedAudio { samples: out, sample_rate: meta.sample_rate }
+}
+
+/// Create an offline speech denoiser from `config`.
+pub fn OfflineSpeechDenoiser.create(
+    config: OfflineSpeechDenoiserConfig,
+) -> OfflineSpeechDenoiser needs { Native } fails { Error } {
+    provide { std.mem.Arena } {
+        let raw: RawOfflineSpeechDenoiserConfig = RawOfflineSpeechDenoiserConfig {
+            model: raw_speech_denoiser_model_config(config.model)?,
+        }
+        match Native.create_offline_speech_denoiser(raw) {
+            .Some(sd) => sd,
+            .None => fail Error.CreateFailed,
+        }
+    }
+}
+
+/// Return the expected input sample rate in Hz.
+pub fn OfflineSpeechDenoiser.sample_rate(
+    sd: OfflineSpeechDenoiser,
+) -> i32 needs { Native } {
+    Native.offline_speech_denoiser_sample_rate(sd)
+}
+
+/// Set a PCM voice sample for VoxLock.
+pub fn OfflineSpeechDenoiser.set_voice_sample(
+    sd: OfflineSpeechDenoiser,
+    samples: [f32],
+    sample_rate: i32,
+) needs { Native } fails { Error } {
+    if sample_rate <= 0i32 || samples.len > std.i32.MAX.to_u64() {
+        fail Error.InvalidArgument
+    }
+    let rc: i32 = if samples.len == 0u64 {
+        let dummy: Vec<f32> = Vec.filled(1u64, 0.0f32)
+        Native.offline_speech_denoiser_set_voice_sample(
+            sd,
+            dummy.view_of(),
+            0i32,
+            sample_rate,
+        )
+    } else {
+        Native.offline_speech_denoiser_set_voice_sample(
+            sd,
+            samples,
+            samples.len.to_i32(),
+            sample_rate,
+        )
+    }
+    if rc != 0i32 {
+        fail Error.DecodeFailed
+    }
+}
+
+/// Run offline denoising on a complete waveform.
+pub fn OfflineSpeechDenoiser.run(
+    sd: OfflineSpeechDenoiser,
+    samples: [f32],
+    sample_rate: i32,
+) -> DenoisedAudio needs { Native } fails { Error } {
+    if sample_rate <= 0i32 || samples.len > std.i32.MAX.to_u64() {
+        fail Error.InvalidArgument
+    }
+    let meta: RawWaveMeta = RawWaveMeta { sample_rate: 0i32, num_samples: 0i32 }
+    let h: RawDenoisedAudioHandle = if samples.len == 0u64 {
+        let dummy: Vec<f32> = Vec.filled(1u64, 0.0f32)
+        match Native.offline_speech_denoiser_run(
+            sd,
+            dummy.view_of(),
+            0u64,
+            sample_rate,
+            mut meta,
+        ) {
+            .Some(h) => h,
+            .None => fail Error.DecodeFailed,
+        }
+    } else {
+        match Native.offline_speech_denoiser_run(
+            sd,
+            samples,
+            samples.len,
+            sample_rate,
+            mut meta,
+        ) {
+            .Some(h) => h,
+            .None => fail Error.DecodeFailed,
+        }
+    }
+    denoised_audio_from_handle(move h, meta)?
+}
+
+/// Destroy an offline speech denoiser.
+pub fn OfflineSpeechDenoiser.close(move sd: OfflineSpeechDenoiser) needs { Native } {
+    Native.destroy_offline_speech_denoiser(sd)
+    let OfflineSpeechDenoiser { raw } = sd
+    let _ = raw
+}
+
+/// Create an online speech denoiser from `config`.
+pub fn OnlineSpeechDenoiser.create(
+    config: OnlineSpeechDenoiserConfig,
+) -> OnlineSpeechDenoiser needs { Native } fails { Error } {
+    provide { std.mem.Arena } {
+        let raw: RawOnlineSpeechDenoiserConfig = RawOnlineSpeechDenoiserConfig {
+            model: raw_speech_denoiser_model_config(config.model)?,
+        }
+        match Native.create_online_speech_denoiser(raw) {
+            .Some(sd) => sd,
+            .None => fail Error.CreateFailed,
+        }
+    }
+}
+
+/// Return the expected input sample rate in Hz.
+pub fn OnlineSpeechDenoiser.sample_rate(
+    sd: OnlineSpeechDenoiser,
+) -> i32 needs { Native } {
+    Native.online_speech_denoiser_sample_rate(sd)
+}
+
+/// Return the recommended chunk size in samples.
+pub fn OnlineSpeechDenoiser.frame_shift_in_samples(
+    sd: OnlineSpeechDenoiser,
+) -> i32 needs { Native } {
+    Native.online_speech_denoiser_frame_shift_in_samples(sd)
+}
+
+/// Set a PCM voice sample for VoxLock.
+pub fn OnlineSpeechDenoiser.set_voice_sample(
+    sd: OnlineSpeechDenoiser,
+    samples: [f32],
+    sample_rate: i32,
+) needs { Native } fails { Error } {
+    if sample_rate <= 0i32 || samples.len > std.i32.MAX.to_u64() {
+        fail Error.InvalidArgument
+    }
+    let rc: i32 = if samples.len == 0u64 {
+        let dummy: Vec<f32> = Vec.filled(1u64, 0.0f32)
+        Native.online_speech_denoiser_set_voice_sample(
+            sd,
+            dummy.view_of(),
+            0i32,
+            sample_rate,
+        )
+    } else {
+        Native.online_speech_denoiser_set_voice_sample(
+            sd,
+            samples,
+            samples.len.to_i32(),
+            sample_rate,
+        )
+    }
+    if rc != 0i32 {
+        fail Error.DecodeFailed
+    }
+}
+
+/// Process one chunk of streaming audio, or `.None` when no output is ready.
+pub fn OnlineSpeechDenoiser.run(
+    sd: OnlineSpeechDenoiser,
+    samples: [f32],
+    sample_rate: i32,
+) -> Option<DenoisedAudio> needs { Native } fails { Error } {
+    if sample_rate <= 0i32 || samples.len > std.i32.MAX.to_u64() {
+        fail Error.InvalidArgument
+    }
+    let meta: RawWaveMeta = RawWaveMeta { sample_rate: 0i32, num_samples: 0i32 }
+    let maybe: Option<RawDenoisedAudioHandle> = if samples.len == 0u64 {
+        let dummy: Vec<f32> = Vec.filled(1u64, 0.0f32)
+        Native.online_speech_denoiser_run(
+            sd,
+            dummy.view_of(),
+            0u64,
+            sample_rate,
+            mut meta,
+        )
+    } else {
+        Native.online_speech_denoiser_run(
+            sd,
+            samples,
+            samples.len,
+            sample_rate,
+            mut meta,
+        )
+    }
+    match maybe {
+        .None => .None,
+        .Some(h) => .Some(denoised_audio_from_handle(move h, meta)?),
+    }
+}
+
+/// Flush buffered samples and reset the denoiser, or `.None` if nothing remains.
+pub fn OnlineSpeechDenoiser.flush(
+    sd: OnlineSpeechDenoiser,
+) -> Option<DenoisedAudio> needs { Native } fails { Error } {
+    let meta: RawWaveMeta = RawWaveMeta { sample_rate: 0i32, num_samples: 0i32 }
+    match Native.online_speech_denoiser_flush(sd, mut meta) {
+        .None => .None,
+        .Some(h) => .Some(denoised_audio_from_handle(move h, meta)?),
+    }
+}
+
+/// Reset the denoiser so it can process a new stream.
+pub fn OnlineSpeechDenoiser.reset(sd: OnlineSpeechDenoiser) needs { Native } {
+    Native.online_speech_denoiser_reset(sd)
+}
+
+/// Destroy an online speech denoiser.
+pub fn OnlineSpeechDenoiser.close(move sd: OnlineSpeechDenoiser) needs { Native } {
+    Native.destroy_online_speech_denoiser(sd)
+    let OnlineSpeechDenoiser { raw } = sd
+    let _ = raw
+}

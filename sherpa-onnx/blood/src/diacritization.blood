@@ -1,0 +1,74 @@
+namespace sherpa_onnx
+
+/// Offline diacritization model configuration.
+pub struct OfflineDiacritizationModelConfig {
+    pub catt_encoder: str = ""
+    pub catt_decoder: str = ""
+    pub num_threads: i32 = 1i32
+    pub debug: bool = false
+    pub provider: str = "cpu"
+}
+
+/// Configuration for offline diacritization.
+pub struct OfflineDiacritizationConfig {
+    pub model: OfflineDiacritizationModelConfig = OfflineDiacritizationModelConfig {}
+}
+
+/// Offline diacritization processor.
+@repr(transparent)
+pub linear struct OfflineDiacritization {
+    priv raw: u64,
+}
+
+/// Create an offline diacritization processor from `config`.
+pub fn OfflineDiacritization.create(
+    config: OfflineDiacritizationConfig,
+) -> OfflineDiacritization needs { Native } fails { Error } {
+    provide { std.mem.Arena } {
+        let raw: RawOfflineDiacritizationConfig = RawOfflineDiacritizationConfig {
+            model: RawOfflineDiacritizationModelConfig {
+                catt_encoder: to_cstr_ptr(config.model.catt_encoder)?,
+                catt_decoder: to_cstr_ptr(config.model.catt_decoder)?,
+                num_threads: config.model.num_threads,
+                debug: if config.model.debug { 1i32 } else { 0i32 },
+                provider: to_cstr_ptr(config.model.provider)?,
+            },
+        }
+        match Native.create_offline_diacritization(raw) {
+            .Some(d) => d,
+            .None => fail Error.CreateFailed,
+        }
+    }
+}
+
+/// Add diacritics to a complete input text.
+pub fn OfflineDiacritization.add_diacritics(
+    diacrt: OfflineDiacritization,
+    text: str,
+) -> str needs { Native } fails { Error } {
+    provide { std.mem.Arena } {
+        let c_text: std.ffi.CStr = to_cstr(text)?
+        let c_out: std.ffi.CStr = match Native.offline_diacritization_add_diacritics(
+            diacrt,
+            c_text,
+        ) {
+            .Some(c) => c,
+            .None => fail Error.DecodeFailed,
+        }
+        defer Native.offline_diacritization_free_text(c_out)
+        try {
+            c_out.to_str()?
+        } catch {
+            std.Malformed { .. } => fail Error.InvalidUtf8,
+        }
+    }
+}
+
+/// Destroy an offline diacritization processor.
+pub fn OfflineDiacritization.close(
+    move diacrt: OfflineDiacritization,
+) needs { Native } {
+    Native.destroy_offline_diacritization(diacrt)
+    let OfflineDiacritization { raw } = diacrt
+    let _ = raw
+}

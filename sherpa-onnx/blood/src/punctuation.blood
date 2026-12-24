@@ -1,0 +1,141 @@
+namespace sherpa_onnx
+
+/// Offline punctuation model configuration.
+pub struct OfflinePunctuationModelConfig {
+    pub ct_transformer: str = ""
+    pub num_threads: i32 = 1i32
+    pub debug: bool = false
+    pub provider: str = "cpu"
+}
+
+/// Configuration for offline punctuation.
+pub struct OfflinePunctuationConfig {
+    pub model: OfflinePunctuationModelConfig = OfflinePunctuationModelConfig {}
+}
+
+/// Offline punctuation processor.
+@repr(transparent)
+pub linear struct OfflinePunctuation {
+    priv raw: u64,
+}
+
+/// Create an offline punctuation processor from `config`.
+pub fn OfflinePunctuation.create(
+    config: OfflinePunctuationConfig,
+) -> OfflinePunctuation needs { Native } fails { Error } {
+    provide { std.mem.Arena } {
+        let raw: RawOfflinePunctuationConfig = RawOfflinePunctuationConfig {
+            model: RawOfflinePunctuationModelConfig {
+                ct_transformer: to_cstr_ptr(config.model.ct_transformer)?,
+                num_threads: config.model.num_threads,
+                debug: if config.model.debug { 1i32 } else { 0i32 },
+                provider: to_cstr_ptr(config.model.provider)?,
+            },
+        }
+        match Native.create_offline_punctuation(raw) {
+            .Some(p) => p,
+            .None => fail Error.CreateFailed,
+        }
+    }
+}
+
+/// Add punctuation to a complete text.
+pub fn OfflinePunctuation.add_punctuation(
+    punct: OfflinePunctuation,
+    text: str,
+) -> str needs { Native } fails { Error } {
+    provide { std.mem.Arena } {
+        let c_text: std.ffi.CStr = to_cstr(text)?
+        let c_out: std.ffi.CStr = match Native.offline_punctuation_add_punct(
+            punct,
+            c_text,
+        ) {
+            .Some(c) => c,
+            .None => fail Error.DecodeFailed,
+        }
+        defer Native.offline_punctuation_free_text(c_out)
+        try {
+            c_out.to_str()?
+        } catch {
+            std.Malformed { .. } => fail Error.InvalidUtf8,
+        }
+    }
+}
+
+/// Destroy an offline punctuation processor.
+pub fn OfflinePunctuation.close(move punct: OfflinePunctuation) needs { Native } {
+    Native.destroy_offline_punctuation(punct)
+    let OfflinePunctuation { raw } = punct
+    let _ = raw
+}
+
+/// Online punctuation model configuration.
+pub struct OnlinePunctuationModelConfig {
+    pub cnn_bilstm: str = ""
+    pub bpe_vocab: str = ""
+    pub num_threads: i32 = 1i32
+    pub debug: bool = false
+    pub provider: str = "cpu"
+}
+
+/// Configuration for online punctuation.
+pub struct OnlinePunctuationConfig {
+    pub model: OnlinePunctuationModelConfig = OnlinePunctuationModelConfig {}
+}
+
+/// Online punctuation processor.
+@repr(transparent)
+pub linear struct OnlinePunctuation {
+    priv raw: u64,
+}
+
+/// Create an online punctuation processor from `config`.
+pub fn OnlinePunctuation.create(
+    config: OnlinePunctuationConfig,
+) -> OnlinePunctuation needs { Native } fails { Error } {
+    provide { std.mem.Arena } {
+        let raw: RawOnlinePunctuationConfig = RawOnlinePunctuationConfig {
+            model: RawOnlinePunctuationModelConfig {
+                cnn_bilstm: to_cstr_ptr(config.model.cnn_bilstm)?,
+                bpe_vocab: to_cstr_ptr(config.model.bpe_vocab)?,
+                num_threads: config.model.num_threads,
+                debug: if config.model.debug { 1i32 } else { 0i32 },
+                provider: to_cstr_ptr(config.model.provider)?,
+            },
+        }
+        match Native.create_online_punctuation(raw) {
+            .Some(p) => p,
+            .None => fail Error.CreateFailed,
+        }
+    }
+}
+
+/// Add punctuation to one text chunk.
+pub fn OnlinePunctuation.add_punctuation(
+    punct: OnlinePunctuation,
+    text: str,
+) -> str needs { Native } fails { Error } {
+    provide { std.mem.Arena } {
+        let c_text: std.ffi.CStr = to_cstr(text)?
+        let c_out: std.ffi.CStr = match Native.online_punctuation_add_punct(
+            punct,
+            c_text,
+        ) {
+            .Some(c) => c,
+            .None => fail Error.DecodeFailed,
+        }
+        defer Native.online_punctuation_free_text(c_out)
+        try {
+            c_out.to_str()?
+        } catch {
+            std.Malformed { .. } => fail Error.InvalidUtf8,
+        }
+    }
+}
+
+/// Destroy an online punctuation processor.
+pub fn OnlinePunctuation.close(move punct: OnlinePunctuation) needs { Native } {
+    Native.destroy_online_punctuation(punct)
+    let OnlinePunctuation { raw } = punct
+    let _ = raw
+}

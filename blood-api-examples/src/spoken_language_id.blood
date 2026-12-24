@@ -1,0 +1,47 @@
+namespace blood_api_examples.spoken_language_id
+
+priv fn run() needs { std.sys.Stdio, sherpa_onnx.Native } fails { std.sys.IoError, sherpa_onnx.Error } {
+    let wave: sherpa_onnx.Wave = sherpa_onnx.read_wave(
+        "./spoken-language-identification-test-wavs/de-german.wav",
+    )?
+    let config: sherpa_onnx.SpokenLanguageIdentificationConfig =
+        sherpa_onnx.SpokenLanguageIdentificationConfig {
+            whisper: sherpa_onnx.SpokenLanguageIdentificationWhisperConfig {
+                encoder: "./sherpa-onnx-whisper-tiny/tiny-encoder.int8.onnx",
+                decoder: "./sherpa-onnx-whisper-tiny/tiny-decoder.int8.onnx",
+            },
+        }
+    let slid: sherpa_onnx.SpokenLanguageIdentification =
+        sherpa_onnx.SpokenLanguageIdentification.create(config)?
+    defer sherpa_onnx.SpokenLanguageIdentification.close(move slid)
+    let stream: sherpa_onnx.OfflineStream = slid.create_stream()?
+    defer sherpa_onnx.OfflineStream.close(move stream)
+    stream.accept_waveform(wave.sample_rate, wave.samples.view_of())?
+    let lang: str = slid.compute(stream)?
+    std.sys.Stdio.write_out("Detected language: $lang\n")?
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    provide { sherpa_onnx.Native } {
+        try {
+            run()?
+            0u8
+        } catch {
+            std.sys.IoError { .. } => {
+                std.sys.Stdio.eprintln("spoken_language_id: I/O error")
+                1u8
+            },
+            sherpa_onnx.Error.NullPointer
+            | sherpa_onnx.Error.InvalidArgument
+            | sherpa_onnx.Error.InvalidUtf8
+            | sherpa_onnx.Error.CreateFailed
+            | sherpa_onnx.Error.IoFailed
+            | sherpa_onnx.Error.DecodeFailed
+            | sherpa_onnx.Error.BufferTooSmall
+            | sherpa_onnx.Error.FeatureDisabled => {
+                std.sys.Stdio.eprintln("spoken_language_id: identification failed")
+                1u8
+            },
+        }
+    }
+}

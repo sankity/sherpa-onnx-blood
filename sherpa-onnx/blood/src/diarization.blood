@@ -1,0 +1,270 @@
+namespace sherpa_onnx
+
+/// One diarization segment.
+@repr(C)
+@derive(Copy)
+pub struct OfflineSpeakerDiarizationSegment {
+    pub start: f32,
+    pub end: f32,
+    pub speaker: i32,
+    pub confidence: f32,
+}
+
+/// Pyannote speaker-segmentation model configuration.
+pub struct OfflineSpeakerSegmentationPyannoteModelConfig {
+    pub model: str = ""
+    /// Sliding-window shift as a fraction of the model window in (0, 1].
+    /// Zero or negative selects the native default of 0.1.
+    pub window_shift_ratio: f32 = 0.1f32
+}
+
+/// Segmentation model configuration for offline speaker diarization.
+pub struct OfflineSpeakerSegmentationModelConfig {
+    pub pyannote: OfflineSpeakerSegmentationPyannoteModelConfig =
+        OfflineSpeakerSegmentationPyannoteModelConfig {}
+    pub num_threads: i32 = 1i32
+    pub debug: bool = false
+    pub provider: str = "cpu"
+}
+
+/// Fast clustering configuration.
+@derive(Copy)
+pub struct FastClusteringConfig {
+    /// Known number of speakers. If > 0, `threshold` is ignored.
+    pub num_clusters: i32 = -1i32
+    pub threshold: f32 = 0.5f32
+    pub compute_confidence: bool = false
+}
+
+/// Configuration for offline speaker diarization.
+pub struct OfflineSpeakerDiarizationConfig {
+    pub segmentation: OfflineSpeakerSegmentationModelConfig =
+        OfflineSpeakerSegmentationModelConfig {}
+    pub embedding: SpeakerEmbeddingExtractorConfig =
+        SpeakerEmbeddingExtractorConfig {}
+    pub clustering: FastClusteringConfig = FastClusteringConfig {}
+    pub min_duration_on: f32 = 0.3f32
+    pub min_duration_off: f32 = 0.5f32
+}
+
+/// Diarization result: speaker count and time-sorted segments.
+pub struct OfflineSpeakerDiarizationResult {
+    pub num_speakers: i32
+    pub segments: Vec<OfflineSpeakerDiarizationSegment>
+}
+
+/// Offline speaker diarization pipeline.
+@repr(transparent)
+pub linear struct OfflineSpeakerDiarization {
+    priv raw: u64,
+}
+
+// ---------------------------------------------------------------
+// Offline diarization
+// ---------------------------------------------------------------
+
+priv fn raw_offline_diarization_config(
+    cfg: OfflineSpeakerDiarizationConfig,
+) -> RawOfflineSpeakerDiarizationConfig needs { std.mem.Arena } fails { Error } {
+    RawOfflineSpeakerDiarizationConfig {
+        segmentation: RawOfflineSpeakerSegmentationModelConfig {
+            pyannote: RawOfflineSpeakerSegmentationPyannoteModelConfig {
+                model: to_cstr_ptr(cfg.segmentation.pyannote.model)?,
+                window_shift_ratio: cfg.segmentation.pyannote.window_shift_ratio,
+            },
+            num_threads: cfg.segmentation.num_threads,
+            debug: if cfg.segmentation.debug { 1i32 } else { 0i32 },
+            provider: to_cstr_ptr(cfg.segmentation.provider)?,
+        },
+        embedding: RawSpeakerEmbeddingExtractorConfig {
+            model: to_cstr_ptr(cfg.embedding.model)?,
+            num_threads: cfg.embedding.num_threads,
+            debug: if cfg.embedding.debug { 1i32 } else { 0i32 },
+            provider: to_cstr_ptr(cfg.embedding.provider)?,
+        },
+        clustering: RawFastClusteringConfig {
+            num_clusters: cfg.clustering.num_clusters,
+            threshold: cfg.clustering.threshold,
+            compute_confidence: if cfg.clustering.compute_confidence {
+                1i32
+            } else {
+                0i32
+            },
+        },
+        min_duration_on: cfg.min_duration_on,
+        min_duration_off: cfg.min_duration_off,
+    }
+}
+
+priv fn collect_offline_diarization_result(
+    move r: RawOfflineDiarizationResultHandle,
+    meta: RawOfflineDiarizationMeta,
+) -> OfflineSpeakerDiarizationResult needs { Native } fails { Error } {
+    let n: u64 = if meta.num_segments < 0i32 {
+        0u64
+    } else {
+        meta.num_segments.to_u64()
+    }
+    let segments: Vec<OfflineSpeakerDiarizationSegment> = Vec.filled(
+        n,
+        OfflineSpeakerDiarizationSegment {
+            start: 0.0f32,
+            end: 0.0f32,
+            speaker: 0i32,
+            confidence: 0.0f32,
+        },
+    )
+    let rc: i32 = Native.offline_diarization_copy_segments_and_free(
+        r,
+        mut segments.slice_mut(0u64, n),
+    )
+    let RawOfflineDiarizationResultHandle { raw } = r
+    let _ = raw
+    if meta.num_segments < 0i32 || rc != 1i32 {
+        fail Error.DecodeFailed
+    }
+    OfflineSpeakerDiarizationResult {
+        num_speakers: meta.num_speakers,
+        segments: segments,
+    }
+}
+
+/// Create an offline diarization pipeline from `config`.
+pub fn OfflineSpeakerDiarization.create(
+    config: OfflineSpeakerDiarizationConfig,
+) -> OfflineSpeakerDiarization needs { Native } fails { Error } {
+    provide { std.mem.Arena } {
+        let raw: RawOfflineSpeakerDiarizationConfig =
+            raw_offline_diarization_config(config)?
+        match Native.create_offline_diarization(raw) {
+            .Some(sd) => sd,
+            .None => fail Error.CreateFailed,
+        }
+    }
+}
+
+/// Return the expected input sample rate in Hz.
+pub fn OfflineSpeakerDiarization.sample_rate(
+    sd: OfflineSpeakerDiarization,
+) -> i32 needs { Native } {
+    Native.offline_speaker_diarization_sample_rate(sd)
+}
+
+/// Update the clustering-related settings of an existing diarizer.
+pub fn OfflineSpeakerDiarization.set_config(
+    sd: OfflineSpeakerDiarization,
+    config: OfflineSpeakerDiarizationConfig,
+) needs { Native } fails { Error } {
+    provide { std.mem.Arena } {
+        let raw: RawOfflineSpeakerDiarizationConfig =
+            raw_offline_diarization_config(config)?
+        Native.offline_speaker_diarization_set_config(sd, raw)
+    }
+}
+
+/// Create a stream for one recording.
+pub fn OfflineSpeakerDiarization.create_stream(
+    sd: OfflineSpeakerDiarization,
+) -> OfflineStream needs { Native } fails { Error } {
+    match Native.offline_speaker_diarization_create_stream(sd) {
+        .Some(s) => s,
+        .None => fail Error.CreateFailed,
+    }
+}
+
+/// Run diarization on `samples` (mono PCM in [-1, 1]).
+pub fn OfflineSpeakerDiarization.process(
+    sd: OfflineSpeakerDiarization,
+    samples: [f32],
+) -> OfflineSpeakerDiarizationResult needs { Native } fails { Error } {
+    let meta: RawOfflineDiarizationMeta = RawOfflineDiarizationMeta {
+        num_speakers: 0i32,
+        num_segments: 0i32,
+    }
+    let h: RawOfflineDiarizationResultHandle =
+        match Native.offline_diarization_process(sd, samples, mut meta) {
+            .Some(h) => h,
+            .None => fail Error.DecodeFailed,
+        }
+    collect_offline_diarization_result(move h, meta)?
+}
+
+/// Run diarization on `samples`, reporting progress to `on_progress`.
+pub fn OfflineSpeakerDiarization.process_with_callback(
+    sd: OfflineSpeakerDiarization,
+    samples: [f32],
+    on_progress: (i32, i32) -> i32,
+) -> OfflineSpeakerDiarizationResult needs { Native } fails { Error } {
+    let meta: RawOfflineDiarizationMeta = RawOfflineDiarizationMeta {
+        num_speakers: 0i32,
+        num_segments: 0i32,
+    }
+    let h: RawOfflineDiarizationResultHandle =
+        match Native.offline_diarization_process_with_callback(
+            sd,
+            samples,
+            mut meta,
+            { (done: i32, total: i32, ctx: std.ffi.Ctx) -> i32 =>
+                let _ = ctx
+                on_progress(done, total)
+            },
+            std.ffi.Ctx.null(),
+        ) {
+            .Some(h) => h,
+            .None => fail Error.DecodeFailed,
+        }
+    collect_offline_diarization_result(move h, meta)?
+}
+
+/// Run diarization on the waveform accepted by `stream`.
+pub fn OfflineSpeakerDiarization.process_stream(
+    sd: OfflineSpeakerDiarization,
+    stream: OfflineStream,
+) -> OfflineSpeakerDiarizationResult needs { Native } fails { Error } {
+    let meta: RawOfflineDiarizationMeta = RawOfflineDiarizationMeta {
+        num_speakers: 0i32,
+        num_segments: 0i32,
+    }
+    let h: RawOfflineDiarizationResultHandle =
+        match Native.offline_diarization_process_stream(sd, stream, mut meta) {
+            .Some(h) => h,
+            .None => fail Error.DecodeFailed,
+        }
+    collect_offline_diarization_result(move h, meta)?
+}
+
+/// Run diarization on `stream`, reporting progress to `on_progress`.
+pub fn OfflineSpeakerDiarization.process_stream_with_callback(
+    sd: OfflineSpeakerDiarization,
+    stream: OfflineStream,
+    on_progress: (i32, i32) -> i32,
+) -> OfflineSpeakerDiarizationResult needs { Native } fails { Error } {
+    let meta: RawOfflineDiarizationMeta = RawOfflineDiarizationMeta {
+        num_speakers: 0i32,
+        num_segments: 0i32,
+    }
+    let h: RawOfflineDiarizationResultHandle =
+        match Native.offline_diarization_process_stream_with_callback(
+            sd,
+            stream,
+            mut meta,
+            { (done: i32, total: i32, ctx: std.ffi.Ctx) -> i32 =>
+                let _ = ctx
+                on_progress(done, total)
+            },
+            std.ffi.Ctx.null(),
+        ) {
+            .Some(h) => h,
+            .None => fail Error.DecodeFailed,
+        }
+    collect_offline_diarization_result(move h, meta)?
+}
+
+/// Destroy the diarizer.
+pub fn OfflineSpeakerDiarization.close(
+    move sd: OfflineSpeakerDiarization,
+) needs { Native } {
+    Native.destroy_offline_speaker_diarization(sd)
+    let OfflineSpeakerDiarization { raw } = sd
+    let _ = raw
+}

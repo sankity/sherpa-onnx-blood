@@ -1,0 +1,77 @@
+namespace blood_api_examples.offline_speaker_diarization
+
+priv fn run() needs { std.sys.Stdio, sherpa_onnx.Native } fails { std.sys.IoError, sherpa_onnx.Error } {
+    let config: sherpa_onnx.OfflineSpeakerDiarizationConfig =
+        sherpa_onnx.OfflineSpeakerDiarizationConfig {
+            segmentation: sherpa_onnx.OfflineSpeakerSegmentationModelConfig {
+                pyannote: sherpa_onnx.OfflineSpeakerSegmentationPyannoteModelConfig {
+                    model: "./sherpa-onnx-pyannote-segmentation-3-0/model.onnx",
+                    window_shift_ratio: 0.1f32,
+                },
+            },
+            embedding: sherpa_onnx.SpeakerEmbeddingExtractorConfig {
+                model: "./3dspeaker_speech_eres2net_base_sv_zh-cn_3dspeaker_16k.onnx",
+            },
+            clustering: sherpa_onnx.FastClusteringConfig {
+                num_clusters: 4i32,
+                compute_confidence: true,
+            },
+        }
+    let sd: sherpa_onnx.OfflineSpeakerDiarization =
+        sherpa_onnx.OfflineSpeakerDiarization.create(config)?
+    defer sherpa_onnx.OfflineSpeakerDiarization.close(move sd)
+
+    let wave: sherpa_onnx.Wave = sherpa_onnx.read_wave("./0-four-speakers-zh.wav")?
+    if sd.sample_rate() != wave.sample_rate {
+        fail sherpa_onnx.Error.InvalidArgument
+    }
+
+    let result: sherpa_onnx.OfflineSpeakerDiarizationResult =
+        sd.process_with_callback(
+            wave.samples.view_of(),
+            { (done: i32, total: i32) -> i32 =>
+                let line: str = "Progress: $done / $total chunks\n"
+                std.sys.Stdio.write_out(line) catch {
+                    std.sys.IoError { .. } => {
+                        std.sys.Stdio.eprintln("offline_speaker_diarization: progress write failed")
+                    },
+                }
+                0i32
+            },
+        )?
+
+    std.sys.Stdio.write_out("Num speakers: ${result.num_speakers}\n")?
+    for segment in result.segments {
+        std.sys.Stdio.write_out(
+            "speaker_${segment.speaker}: ${segment.start} -- ${segment.end} confidence ${segment.confidence}\n",
+        )?
+    }
+    if result.num_speakers != 4i32 || result.segments.len() == 0u64 {
+        fail sherpa_onnx.Error.InvalidArgument
+    }
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    provide { sherpa_onnx.Native } {
+        try {
+            run()?
+            0u8
+        } catch {
+            std.sys.IoError { .. } => {
+                std.sys.Stdio.eprintln("offline_speaker_diarization: I/O error")
+                1u8
+            },
+            sherpa_onnx.Error.NullPointer
+            | sherpa_onnx.Error.InvalidArgument
+            | sherpa_onnx.Error.InvalidUtf8
+            | sherpa_onnx.Error.CreateFailed
+            | sherpa_onnx.Error.IoFailed
+            | sherpa_onnx.Error.DecodeFailed
+            | sherpa_onnx.Error.BufferTooSmall
+            | sherpa_onnx.Error.FeatureDisabled => {
+                std.sys.Stdio.eprintln("offline_speaker_diarization: diarization failed")
+                1u8
+            },
+        }
+    }
+}

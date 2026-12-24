@@ -1,0 +1,50 @@
+namespace blood_api_examples.sense_voice
+
+priv fn run() needs { std.sys.Stdio, sherpa_onnx.Native } fails { std.sys.IoError, sherpa_onnx.Error } {
+    let wave: sherpa_onnx.Wave = sherpa_onnx.read_wave("./sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2024-07-17/test_wavs/en.wav")?
+    let config: sherpa_onnx.OfflineRecognizerConfig = sherpa_onnx.OfflineRecognizerConfig {
+        model_config: sherpa_onnx.OfflineModelConfig {
+            sense_voice: sherpa_onnx.OfflineSenseVoiceModelConfig {
+                model: "./sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2024-07-17/model.int8.onnx",
+                language: "auto",
+                use_itn: true,
+            },
+            tokens: "./sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2024-07-17/tokens.txt",
+            num_threads: 2i32,
+            debug: true,
+        },
+    }
+    let recognizer: sherpa_onnx.OfflineRecognizer = sherpa_onnx.OfflineRecognizer.create(config)?
+    defer sherpa_onnx.OfflineRecognizer.close(move recognizer)
+    let stream: sherpa_onnx.OfflineStream = recognizer.create_stream()?
+    defer sherpa_onnx.OfflineStream.close(move stream)
+    stream.accept_waveform(wave.sample_rate, wave.samples.view_of())?
+    recognizer.decode(stream)
+    let result: sherpa_onnx.OfflineRecognizerResult = stream.get_result()?
+    std.sys.Stdio.write_out("Decoded text: ${result.text}\n")?
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    provide { sherpa_onnx.Native } {
+        try {
+            run()?
+            0u8
+        } catch {
+            std.sys.IoError { .. } => {
+                std.sys.Stdio.eprintln("sense_voice: I/O error")
+                1u8
+            },
+            sherpa_onnx.Error.NullPointer
+            | sherpa_onnx.Error.InvalidArgument
+            | sherpa_onnx.Error.InvalidUtf8
+            | sherpa_onnx.Error.CreateFailed
+            | sherpa_onnx.Error.IoFailed
+            | sherpa_onnx.Error.DecodeFailed
+            | sherpa_onnx.Error.BufferTooSmall
+            | sherpa_onnx.Error.FeatureDisabled => {
+                std.sys.Stdio.eprintln("sense_voice: recognition failed")
+                1u8
+            },
+        }
+    }
+}

@@ -1,0 +1,1612 @@
+namespace sherpa_onnx
+
+@repr(C)
+@derive(Copy)
+priv struct RawWaveMeta {
+    sample_rate: i32,
+    num_samples: i32,
+}
+
+@repr(C)
+@derive(Copy)
+priv struct RawMultiWaveMeta {
+    sample_rate: i32,
+    num_channels: i32,
+    num_samples: i32,
+}
+
+@repr(transparent)
+priv linear struct RawWaveHandle { priv raw: u64 }
+
+@repr(transparent)
+priv linear struct RawMultiWaveHandle { priv raw: u64 }
+
+@repr(transparent)
+priv linear struct RawResampleOutHandle { priv raw: u64 }
+
+// Raw configs store string pointers as u64 (CStr lays out as 16 bytes, not one pointer).
+@repr(C)
+@derive(Copy)
+priv struct RawFeatureConfig {
+    sample_rate: i32,
+    feature_dim: i32,
+}
+
+@repr(C)
+@derive(Copy)
+priv struct RawKaldiModelConfig {
+    model_dir: u64,
+}
+
+@repr(C)
+@derive(Copy)
+priv struct RawHomophoneReplacerConfig {
+    dict_dir: u64,
+    lexicon: u64,
+    rule_fsts: u64,
+}
+
+@repr(C)
+@derive(Copy)
+priv struct RawOfflineCtcFstDecoderConfig {
+    graph: u64,
+    max_active: i32,
+}
+
+@repr(C)
+@derive(Copy)
+priv struct RawOfflineTransducerModelConfig {
+    encoder: u64,
+    decoder: u64,
+    joiner: u64,
+}
+
+@repr(C)
+@derive(Copy)
+priv struct RawOfflineParaformerModelConfig {
+    model: u64,
+}
+
+@repr(C)
+@derive(Copy)
+priv struct RawOfflineNemoEncDecCtcModelConfig {
+    model: u64,
+}
+
+@repr(C)
+@derive(Copy)
+priv struct RawOfflineWhisperModelConfig {
+    encoder: u64,
+    decoder: u64,
+    language: u64,
+    task: u64,
+    tail_paddings: i32,
+    enable_token_timestamps: i32,
+    enable_segment_timestamps: i32,
+}
+
+@repr(C)
+@derive(Copy)
+priv struct RawOfflineCanaryModelConfig {
+    encoder: u64,
+    decoder: u64,
+    src_lang: u64,
+    tgt_lang: u64,
+    use_pnc: i32,
+}
+
+@repr(C)
+@derive(Copy)
+priv struct RawOfflineCohereTranscribeModelConfig {
+    encoder: u64,
+    decoder: u64,
+    language: u64,
+    use_punct: i32,
+    use_itn: i32,
+}
+
+@repr(C)
+@derive(Copy)
+priv struct RawOfflineFireRedAsrModelConfig {
+    encoder: u64,
+    decoder: u64,
+}
+
+@repr(C)
+@derive(Copy)
+priv struct RawOfflineFireRedAsrCtcModelConfig {
+    model: u64,
+}
+
+@repr(C)
+@derive(Copy)
+priv struct RawOfflineW2vBertCtcModelConfig {
+    model: u64,
+}
+
+@repr(C)
+@derive(Copy)
+priv struct RawOfflineMoonshineModelConfig {
+    preprocessor: u64,
+    encoder: u64,
+    uncached_decoder: u64,
+    cached_decoder: u64,
+    merged_decoder: u64,
+}
+
+@repr(C)
+@derive(Copy)
+priv struct RawOfflineTdnnModelConfig {
+    model: u64,
+}
+
+@repr(C)
+@derive(Copy)
+priv struct RawOfflineLMConfig {
+    model: u64,
+    scale: f32,
+}
+
+@repr(C)
+@derive(Copy)
+priv struct RawOfflineSenseVoiceModelConfig {
+    model: u64,
+    language: u64,
+    use_itn: i32,
+}
+
+@repr(C)
+@derive(Copy)
+priv struct RawOfflineDolphinModelConfig {
+    model: u64,
+}
+
+@repr(C)
+@derive(Copy)
+priv struct RawOfflineZipformerCtcModelConfig {
+    model: u64,
+}
+
+@repr(C)
+@derive(Copy)
+priv struct RawOfflineWenetCtcModelConfig {
+    model: u64,
+}
+
+@repr(C)
+@derive(Copy)
+priv struct RawOfflineOmnilingualAsrCtcModelConfig {
+    model: u64,
+}
+
+@repr(C)
+priv struct RawOfflineFunASRNanoModelConfig {
+    encoder_adaptor: u64,
+    llm: u64,
+    embedding: u64,
+    tokenizer: u64,
+    system_prompt: u64,
+    user_prompt: u64,
+    max_new_tokens: i32,
+    temperature: f32,
+    top_p: f32,
+    seed: i32,
+    language: u64,
+    itn: i32,
+    hotwords: u64,
+}
+
+@repr(C)
+@derive(Copy)
+priv struct RawOfflineQwen3ASRModelConfig {
+    conv_frontend: u64,
+    encoder: u64,
+    decoder: u64,
+    tokenizer: u64,
+    max_total_len: i32,
+    max_new_tokens: i32,
+    temperature: f32,
+    top_p: f32,
+    seed: i32,
+    hotwords: u64,
+}
+
+@repr(C)
+@derive(Copy)
+priv struct RawOfflineMedAsrCtcModelConfig {
+    model: u64,
+}
+
+@repr(C)
+priv struct RawOfflineModelConfig {
+    transducer: RawOfflineTransducerModelConfig,
+    paraformer: RawOfflineParaformerModelConfig,
+    nemo_ctc: RawOfflineNemoEncDecCtcModelConfig,
+    whisper: RawOfflineWhisperModelConfig,
+    tdnn: RawOfflineTdnnModelConfig,
+    tokens: u64,
+    num_threads: i32,
+    debug: i32,
+    provider: u64,
+    model_type: u64,
+    modeling_unit: u64,
+    bpe_vocab: u64,
+    telespeech_ctc: u64,
+    sense_voice: RawOfflineSenseVoiceModelConfig,
+    moonshine: RawOfflineMoonshineModelConfig,
+    fire_red_asr: RawOfflineFireRedAsrModelConfig,
+    dolphin: RawOfflineDolphinModelConfig,
+    zipformer_ctc: RawOfflineZipformerCtcModelConfig,
+    canary: RawOfflineCanaryModelConfig,
+    wenet_ctc: RawOfflineWenetCtcModelConfig,
+    omnilingual: RawOfflineOmnilingualAsrCtcModelConfig,
+    medasr: RawOfflineMedAsrCtcModelConfig,
+    funasr_nano: RawOfflineFunASRNanoModelConfig,
+    fire_red_asr_ctc: RawOfflineFireRedAsrCtcModelConfig,
+    qwen3_asr: RawOfflineQwen3ASRModelConfig,
+    cohere_transcribe: RawOfflineCohereTranscribeModelConfig,
+    w2v_bert_ctc: RawOfflineW2vBertCtcModelConfig,
+    kaldi: RawKaldiModelConfig,
+}
+
+@repr(C)
+@derive(Copy)
+priv struct RawOnlineTransducerModelConfig {
+    encoder: u64,
+    decoder: u64,
+    joiner: u64,
+}
+
+@repr(C)
+@derive(Copy)
+priv struct RawOnlineParaformerModelConfig {
+    encoder: u64,
+    decoder: u64,
+}
+
+@repr(C)
+@derive(Copy)
+priv struct RawOnlineZipformer2CtcModelConfig {
+    model: u64,
+}
+
+@repr(C)
+@derive(Copy)
+priv struct RawOnlineNemoCtcModelConfig {
+    model: u64,
+}
+
+@repr(C)
+@derive(Copy)
+priv struct RawOnlineToneCtcModelConfig {
+    model: u64,
+}
+
+@repr(C)
+@derive(Copy)
+priv struct RawOnlineCtcFstDecoderConfig {
+    graph: u64,
+    max_active: i32,
+}
+
+@repr(C)
+priv struct RawOnlineModelConfig {
+    transducer: RawOnlineTransducerModelConfig,
+    paraformer: RawOnlineParaformerModelConfig,
+    zipformer2_ctc: RawOnlineZipformer2CtcModelConfig,
+    tokens: u64,
+    num_threads: i32,
+    provider: u64,
+    debug: i32,
+    model_type: u64,
+    modeling_unit: u64,
+    bpe_vocab: u64,
+    tokens_buf: u64,
+    tokens_buf_size: i32,
+    nemo_ctc: RawOnlineNemoCtcModelConfig,
+    t_one_ctc: RawOnlineToneCtcModelConfig,
+    kaldi: RawKaldiModelConfig,
+}
+
+@repr(C)
+priv struct RawOfflineRecognizerConfig {
+    feat_config: RawFeatureConfig,
+    model_config: RawOfflineModelConfig,
+    lm_config: RawOfflineLMConfig,
+    decoding_method: u64,
+    max_active_paths: i32,
+    hotwords_file: u64,
+    hotwords_score: f32,
+    rule_fsts: u64,
+    rule_fars: u64,
+    blank_penalty: f32,
+    hr: RawHomophoneReplacerConfig,
+    ctc_fst_decoder_config: RawOfflineCtcFstDecoderConfig,
+}
+
+@repr(C)
+priv struct RawOnlineRecognizerConfig {
+    feat_config: RawFeatureConfig,
+    model_config: RawOnlineModelConfig,
+    decoding_method: u64,
+    max_active_paths: i32,
+    enable_endpoint: i32,
+    rule1_min_trailing_silence: f32,
+    rule2_min_trailing_silence: f32,
+    rule3_min_utterance_length: f32,
+    hotwords_file: u64,
+    hotwords_score: f32,
+    ctc_fst_decoder_config: RawOnlineCtcFstDecoderConfig,
+    rule_fsts: u64,
+    rule_fars: u64,
+    blank_penalty: f32,
+    hotwords_buf: u64,
+    hotwords_buf_size: i32,
+    hr: RawHomophoneReplacerConfig,
+}
+
+@repr(C)
+priv struct RawKeywordSpotterConfig {
+    feat_config: RawFeatureConfig,
+    model_config: RawOnlineModelConfig,
+    max_active_paths: i32,
+    num_trailing_blanks: i32,
+    keywords_score: f32,
+    keywords_threshold: f32,
+    keywords_file: u64,
+    keywords_buf: u64,
+    keywords_buf_size: i32,
+}
+
+@repr(C)
+@derive(Copy)
+priv struct RawSpeechSegmentMeta {
+    start: i64,
+    n: i32,
+}
+
+@repr(transparent)
+priv linear struct RawSpeechSegmentHandle { priv raw: u64 }
+
+@repr(C)
+@derive(Copy)
+priv struct RawSileroVadModelConfig {
+    model: u64,
+    threshold: f32,
+    min_silence_duration: f32,
+    min_speech_duration: f32,
+    window_size: i32,
+    max_speech_duration: f32,
+}
+
+@repr(C)
+@derive(Copy)
+priv struct RawTenVadModelConfig {
+    model: u64,
+    threshold: f32,
+    min_silence_duration: f32,
+    min_speech_duration: f32,
+    window_size: i32,
+    max_speech_duration: f32,
+}
+
+@repr(C)
+priv struct RawVadModelConfig {
+    silero_vad: RawSileroVadModelConfig,
+    sample_rate: i32,
+    num_threads: i32,
+    provider: u64,
+    debug: i32,
+    ten_vad: RawTenVadModelConfig,
+}
+
+@repr(C)
+@derive(Copy)
+priv struct RawOfflineTtsVitsModelConfig {
+    model: u64,
+    lexicon: u64,
+    tokens: u64,
+    data_dir: u64,
+    noise_scale: f32,
+    noise_scale_w: f32,
+    length_scale: f32,
+    dict_dir: u64,
+}
+
+@repr(C)
+@derive(Copy)
+priv struct RawOfflineTtsMatchaModelConfig {
+    acoustic_model: u64,
+    vocoder: u64,
+    lexicon: u64,
+    tokens: u64,
+    data_dir: u64,
+    noise_scale: f32,
+    length_scale: f32,
+    dict_dir: u64,
+}
+
+@repr(C)
+@derive(Copy)
+priv struct RawOfflineTtsKokoroModelConfig {
+    model: u64,
+    voices: u64,
+    tokens: u64,
+    data_dir: u64,
+    length_scale: f32,
+    dict_dir: u64,
+    lexicon: u64,
+    lang: u64,
+}
+
+@repr(C)
+@derive(Copy)
+priv struct RawOfflineTtsKittenModelConfig {
+    model: u64,
+    voices: u64,
+    tokens: u64,
+    data_dir: u64,
+    length_scale: f32,
+    lexicon: u64,
+}
+
+@repr(C)
+@derive(Copy)
+priv struct RawOfflineTtsZipvoiceModelConfig {
+    tokens: u64,
+    encoder: u64,
+    decoder: u64,
+    vocoder: u64,
+    data_dir: u64,
+    lexicon: u64,
+    feat_scale: f32,
+    t_shift: f32,
+    target_rms: f32,
+    guidance_scale: f32,
+}
+
+@repr(C)
+@derive(Copy)
+priv struct RawOfflineTtsPocketModelConfig {
+    lm_flow: u64,
+    lm_main: u64,
+    encoder: u64,
+    decoder: u64,
+    text_conditioner: u64,
+    vocab_json: u64,
+    token_scores_json: u64,
+    voice_embedding_cache_capacity: i32,
+}
+
+@repr(C)
+@derive(Copy)
+priv struct RawOfflineTtsSupertonicModelConfig {
+    duration_predictor: u64,
+    text_encoder: u64,
+    vector_estimator: u64,
+    vocoder: u64,
+    tts_json: u64,
+    unicode_indexer: u64,
+    voice_style: u64,
+}
+
+@repr(C)
+priv struct RawOfflineTtsModelConfig {
+    vits: RawOfflineTtsVitsModelConfig,
+    num_threads: i32,
+    debug: i32,
+    provider: u64,
+    matcha: RawOfflineTtsMatchaModelConfig,
+    kokoro: RawOfflineTtsKokoroModelConfig,
+    kitten: RawOfflineTtsKittenModelConfig,
+    zipvoice: RawOfflineTtsZipvoiceModelConfig,
+    pocket: RawOfflineTtsPocketModelConfig,
+    supertonic: RawOfflineTtsSupertonicModelConfig,
+}
+
+@repr(C)
+priv struct RawOfflineTtsConfig {
+    model: RawOfflineTtsModelConfig,
+    rule_fsts: u64,
+    max_num_sentences: i32,
+    rule_fars: u64,
+    silence_scale: f32,
+}
+
+@repr(C)
+@derive(Copy)
+priv struct RawGenerationMeta {
+    silence_scale: f32,
+    speed: f32,
+    sid: i32,
+    reference_sample_rate: i32,
+    num_steps: i32,
+}
+
+@repr(transparent)
+priv linear struct RawGeneratedAudioHandle { priv raw: u64 }
+
+@repr(C)
+@derive(Copy)
+priv struct RawOfflineSpeechDenoiserGtcrnModelConfig {
+    model: u64,
+}
+
+@repr(C)
+@derive(Copy)
+priv struct RawOfflineSpeechDenoiserDpdfNetModelConfig {
+    model: u64,
+    attenuation_limit_db: f32,
+}
+
+@repr(C)
+@derive(Copy)
+priv struct RawOfflineSpeechDenoiserVoxLockModelConfig {
+    enroll_model: u64,
+    chunk_model: u64,
+    voice_sample: u64,
+}
+
+@repr(C)
+@derive(Copy)
+priv struct RawOfflineSpeechDenoiserModelConfig {
+    gtcrn: RawOfflineSpeechDenoiserGtcrnModelConfig,
+    num_threads: i32,
+    debug: i32,
+    provider: u64,
+    dpdfnet: RawOfflineSpeechDenoiserDpdfNetModelConfig,
+    voxlock: RawOfflineSpeechDenoiserVoxLockModelConfig,
+}
+
+@repr(C)
+@derive(Copy)
+priv struct RawOfflineSpeechDenoiserConfig {
+    model: RawOfflineSpeechDenoiserModelConfig,
+}
+
+@repr(C)
+@derive(Copy)
+priv struct RawOnlineSpeechDenoiserConfig {
+    model: RawOfflineSpeechDenoiserModelConfig,
+}
+
+@repr(transparent)
+priv linear struct RawDenoisedAudioHandle { priv raw: u64 }
+
+@repr(C)
+@derive(Copy)
+priv struct RawOfflineZipformerAudioTaggingModelConfig {
+    model: u64,
+}
+
+@repr(C)
+@derive(Copy)
+priv struct RawAudioTaggingModelConfig {
+    zipformer: RawOfflineZipformerAudioTaggingModelConfig,
+    ced: u64,
+    num_threads: i32,
+    debug: i32,
+    provider: u64,
+}
+
+@repr(C)
+@derive(Copy)
+priv struct RawAudioTaggingConfig {
+    model: RawAudioTaggingModelConfig,
+    labels: u64,
+    top_k: i32,
+}
+
+@repr(transparent)
+priv linear struct RawAudioEventsHandle { priv raw: u64 }
+
+@repr(C)
+@derive(Copy)
+priv struct RawSpokenLanguageIdentificationWhisperConfig {
+    encoder: u64,
+    decoder: u64,
+    tail_paddings: i32,
+}
+
+@repr(C)
+@derive(Copy)
+priv struct RawSpokenLanguageIdentificationConfig {
+    whisper: RawSpokenLanguageIdentificationWhisperConfig,
+    num_threads: i32,
+    debug: i32,
+    provider: u64,
+}
+
+@repr(transparent)
+priv linear struct RawSlidResultHandle { priv raw: u64 }
+
+@repr(C)
+@derive(Copy)
+priv struct RawOfflinePunctuationModelConfig {
+    ct_transformer: u64,
+    num_threads: i32,
+    debug: i32,
+    provider: u64,
+}
+
+@repr(C)
+@derive(Copy)
+priv struct RawOfflinePunctuationConfig {
+    model: RawOfflinePunctuationModelConfig,
+}
+
+@repr(C)
+@derive(Copy)
+priv struct RawOnlinePunctuationModelConfig {
+    cnn_bilstm: u64,
+    bpe_vocab: u64,
+    num_threads: i32,
+    debug: i32,
+    provider: u64,
+}
+
+@repr(C)
+@derive(Copy)
+priv struct RawOnlinePunctuationConfig {
+    model: RawOnlinePunctuationModelConfig,
+}
+
+@repr(C)
+@derive(Copy)
+priv struct RawSpeakerEmbeddingExtractorConfig {
+    model: u64,
+    num_threads: i32,
+    debug: i32,
+    provider: u64,
+}
+
+@repr(C)
+@derive(Copy)
+priv struct RawOfflineSpeakerSegmentationPyannoteModelConfig {
+    model: u64,
+    window_shift_ratio: f32,
+}
+
+@repr(C)
+@derive(Copy)
+priv struct RawOfflineSpeakerSegmentationModelConfig {
+    pyannote: RawOfflineSpeakerSegmentationPyannoteModelConfig,
+    num_threads: i32,
+    debug: i32,
+    provider: u64,
+}
+
+@repr(C)
+@derive(Copy)
+priv struct RawFastClusteringConfig {
+    num_clusters: i32,
+    threshold: f32,
+    compute_confidence: i32,
+}
+
+@repr(C)
+priv struct RawOfflineSpeakerDiarizationConfig {
+    segmentation: RawOfflineSpeakerSegmentationModelConfig,
+    embedding: RawSpeakerEmbeddingExtractorConfig,
+    clustering: RawFastClusteringConfig,
+    min_duration_on: f32,
+    min_duration_off: f32,
+}
+
+@repr(C)
+@derive(Copy)
+priv struct RawOfflineDiarizationMeta {
+    num_speakers: i32,
+    num_segments: i32,
+}
+
+@repr(transparent)
+priv linear struct RawOfflineDiarizationResultHandle { priv raw: u64 }
+
+@repr(transparent)
+priv linear struct RawBestMatchesHandle { priv raw: u64 }
+
+@repr(transparent)
+priv linear struct RawSpeakerNamesHandle { priv raw: u64 }
+
+@repr(C)
+@derive(Copy)
+priv struct RawOfflineSourceSeparationSpleeterModelConfig {
+    vocals: u64,
+    accompaniment: u64,
+}
+
+@repr(C)
+@derive(Copy)
+priv struct RawOfflineSourceSeparationUvrModelConfig {
+    model: u64,
+}
+
+@repr(C)
+@derive(Copy)
+priv struct RawOfflineSourceSeparationModelConfig {
+    spleeter: RawOfflineSourceSeparationSpleeterModelConfig,
+    uvr: RawOfflineSourceSeparationUvrModelConfig,
+    num_threads: i32,
+    debug: i32,
+    provider: u64,
+}
+
+@repr(C)
+@derive(Copy)
+priv struct RawOfflineSourceSeparationConfig {
+    model: RawOfflineSourceSeparationModelConfig,
+}
+
+@repr(C)
+@derive(Copy)
+priv struct RawSourceSeparationMeta {
+    num_stems: i32,
+    sample_rate: i32,
+}
+
+@repr(transparent)
+priv linear struct RawSourceSeparationOutputHandle { priv raw: u64 }
+
+@repr(C)
+@derive(Copy)
+priv struct RawForcedAlignmentOptions {
+    beam: f32,
+    retry_beam: f32,
+    transition_scale: f32,
+    self_loop_scale: f32,
+    acoustic_scale: f32,
+}
+
+@repr(C)
+@derive(Copy)
+priv struct RawForcedAlignerConfig {
+    model_dir: u64,
+    lexicon: u64,
+    options: RawForcedAlignmentOptions,
+    debug: i32,
+}
+
+@repr(transparent)
+priv linear struct RawForcedAlignmentResultHandle { priv raw: u64 }
+
+@repr(C)
+@derive(Copy)
+priv struct RawOfflineDiacritizationModelConfig {
+    catt_encoder: u64,
+    catt_decoder: u64,
+    num_threads: i32,
+    debug: i32,
+    provider: u64,
+}
+
+@repr(C)
+@derive(Copy)
+priv struct RawOfflineDiacritizationConfig {
+    model: RawOfflineDiacritizationModelConfig,
+}
+
+/// Narrow C-ABI bindings to the sherpa-onnx native library.
+pub shareable extern service Native {
+    priv fn get_version_str() -> std.ffi.CStr = "SherpaOnnxGetVersionStr";
+    priv fn get_git_sha1() -> std.ffi.CStr = "SherpaOnnxGetGitSha1";
+    priv fn get_git_date() -> std.ffi.CStr = "SherpaOnnxGetGitDate";
+    priv fn get_onnxruntime_version_str() -> std.ffi.CStr = "SherpaOnnxGetOnnxruntimeVersionStr";
+    priv fn file_exists_raw(filename: std.ffi.CStr) -> i32 = "SherpaOnnxFileExists";
+    priv fn abi_check_raw() -> i32 = "sherpa_onnx_blood_abi_check";
+
+    priv fn write_wave(
+        @ptr samples: [f32],
+        n: i32,
+        sample_rate: i32,
+        filename: std.ffi.CStr,
+    ) -> i32 = "SherpaOnnxWriteWave";
+
+    priv fn wave_file_size(n_samples: i32) -> i64 = "SherpaOnnxWaveFileSize";
+
+    priv fn write_wave_to_buffer(
+        @ptr samples: [f32],
+        n: i32,
+        sample_rate: i32,
+        @ptr mut buffer: [u8],
+    ) = "SherpaOnnxWriteWaveToBuffer";
+
+    priv fn wave_read(
+        filename: std.ffi.CStr,
+        mut out_meta: RawWaveMeta,
+    ) -> Option<RawWaveHandle> = "sherpa_onnx_blood_wave_read";
+
+    priv fn wave_read_bytes(
+        data: [u8],
+        mut out_meta: RawWaveMeta,
+    ) -> Option<RawWaveHandle> = "sherpa_onnx_blood_wave_read_bytes";
+
+    priv fn wave_copy_and_free(
+        w: RawWaveHandle,
+        mut dst: [f32],
+    ) -> i32 = "sherpa_onnx_blood_wave_copy_and_free";
+
+    priv fn wave_read_multi(
+        filename: std.ffi.CStr,
+        mut out_meta: RawMultiWaveMeta,
+    ) -> Option<RawMultiWaveHandle> = "sherpa_onnx_blood_wave_read_multi";
+
+    priv fn wave_copy_multi_and_free(
+        w: RawMultiWaveHandle,
+        mut dst: [f32],
+    ) -> i32 = "sherpa_onnx_blood_wave_copy_multi_and_free";
+
+    priv fn wave_write_multi(
+        flat: [f32],
+        num_channels: i32,
+        num_samples: i32,
+        sample_rate: i32,
+        filename: std.ffi.CStr,
+    ) -> i32 = "sherpa_onnx_blood_wave_write_multi";
+
+    priv fn create_linear_resampler(
+        samp_rate_in_hz: i32,
+        samp_rate_out_hz: i32,
+        filter_cutoff_hz: f32,
+        num_zeros: i32,
+    ) -> Option<LinearResampler> = "SherpaOnnxCreateLinearResampler";
+
+    priv fn destroy_linear_resampler(p: LinearResampler) = "SherpaOnnxDestroyLinearResampler";
+
+    priv fn linear_resampler_reset(p: LinearResampler) = "SherpaOnnxLinearResamplerReset";
+
+    priv fn linear_resampler_input_sample_rate(p: LinearResampler) -> i32 = "SherpaOnnxLinearResamplerResampleGetInputSampleRate";
+
+    priv fn linear_resampler_output_sample_rate(p: LinearResampler) -> i32 = "SherpaOnnxLinearResamplerResampleGetOutputSampleRate";
+
+    priv fn resample_run(
+        p: LinearResampler,
+        input: [f32],
+        flush: i32,
+        mut out_n: i32,
+    ) -> Option<RawResampleOutHandle> = "sherpa_onnx_blood_resample_run";
+
+    priv fn resample_copy_and_free(
+        out: RawResampleOutHandle,
+        mut dst: [f32],
+    ) -> i32 = "sherpa_onnx_blood_resample_copy_and_free";
+
+    priv fn create_circular_buffer(capacity: i32) -> Option<CircularBuffer> = "SherpaOnnxCreateCircularBuffer";
+
+    priv fn destroy_circular_buffer(buf: CircularBuffer) = "SherpaOnnxDestroyCircularBuffer";
+
+    priv fn circular_buffer_push(
+        buf: CircularBuffer,
+        @ptr samples: [f32],
+        n: i32,
+    ) = "SherpaOnnxCircularBufferPush";
+
+    priv fn circular_buffer_pop(buf: CircularBuffer, n: i32) = "SherpaOnnxCircularBufferPop";
+
+    priv fn circular_buffer_size(buf: CircularBuffer) -> i32 = "SherpaOnnxCircularBufferSize";
+
+    priv fn circular_buffer_head(buf: CircularBuffer) -> i64 = "SherpaOnnxCircularBufferHead";
+
+    priv fn circular_buffer_reset(buf: CircularBuffer) = "SherpaOnnxCircularBufferReset";
+
+    priv fn cbuf_get(
+        buf: CircularBuffer,
+        start_index: i64,
+        n: i32,
+        mut dst: [f32],
+    ) -> i32 = "sherpa_onnx_blood_cbuf_get";
+
+    priv fn create_offline_recognizer(
+        config: RawOfflineRecognizerConfig,
+    ) -> Option<OfflineRecognizer> = "sherpa_onnx_blood_create_offline_recognizer";
+
+    priv fn offline_recognizer_set_config(
+        rec: OfflineRecognizer,
+        config: RawOfflineRecognizerConfig,
+    ) = "sherpa_onnx_blood_offline_recognizer_set_config";
+
+    priv fn destroy_offline_recognizer(rec: OfflineRecognizer) = "SherpaOnnxDestroyOfflineRecognizer";
+
+    priv fn create_offline_stream(rec: OfflineRecognizer) -> Option<OfflineStream> = "SherpaOnnxCreateOfflineStream";
+
+    priv fn create_offline_stream_with_hotwords(
+        rec: OfflineRecognizer,
+        hotwords: std.ffi.CStr,
+    ) -> Option<OfflineStream> = "SherpaOnnxCreateOfflineStreamWithHotwords";
+
+    priv fn destroy_offline_stream(stream: OfflineStream) = "SherpaOnnxDestroyOfflineStream";
+
+    priv fn accept_waveform_offline(
+        stream: OfflineStream,
+        sample_rate: i32,
+        @ptr samples: [f32],
+        n: i32,
+    ) = "SherpaOnnxAcceptWaveformOffline";
+
+    priv fn offline_stream_set_option(
+        stream: OfflineStream,
+        key: std.ffi.CStr,
+        value: std.ffi.CStr,
+    ) = "SherpaOnnxOfflineStreamSetOption";
+
+    priv fn offline_stream_get_option(
+        stream: OfflineStream,
+        key: std.ffi.CStr,
+    ) -> Option<std.ffi.CStr> = "SherpaOnnxOfflineStreamGetOption";
+
+    priv fn offline_stream_has_option(
+        stream: OfflineStream,
+        key: std.ffi.CStr,
+    ) -> i32 = "SherpaOnnxOfflineStreamHasOption";
+
+    priv fn decode_offline_stream(
+        rec: OfflineRecognizer,
+        stream: OfflineStream,
+    ) = "SherpaOnnxDecodeOfflineStream";
+
+    priv fn decode_multiple_offline_streams(
+        rec: OfflineRecognizer,
+        handles: [u64],
+    ) -> i32 = "sherpa_onnx_blood_decode_multiple_offline_streams";
+
+    priv fn get_offline_stream_result_as_json(
+        stream: OfflineStream,
+    ) -> Option<std.ffi.CStr> = "SherpaOnnxGetOfflineStreamResultAsJson";
+
+    priv fn destroy_offline_stream_result_json(s: std.ffi.CStr) = "SherpaOnnxDestroyOfflineStreamResultJson";
+
+    priv fn offline_config_sizeof() -> u64 = "sherpa_onnx_blood_offline_config_sizeof";
+
+    priv fn offline_model_config_sizeof() -> u64 = "sherpa_onnx_blood_offline_model_config_sizeof";
+
+    priv fn create_online_recognizer(
+        config: RawOnlineRecognizerConfig,
+    ) -> Option<OnlineRecognizer> = "sherpa_onnx_blood_create_online_recognizer";
+
+    priv fn destroy_online_recognizer(rec: OnlineRecognizer) = "SherpaOnnxDestroyOnlineRecognizer";
+
+    priv fn create_online_stream(rec: OnlineRecognizer) -> Option<OnlineStream> = "SherpaOnnxCreateOnlineStream";
+
+    priv fn create_online_stream_with_hotwords(
+        rec: OnlineRecognizer,
+        hotwords: std.ffi.CStr,
+    ) -> Option<OnlineStream> = "SherpaOnnxCreateOnlineStreamWithHotwords";
+
+    priv fn destroy_online_stream(stream: OnlineStream) = "SherpaOnnxDestroyOnlineStream";
+
+    priv fn accept_waveform_online(
+        stream: OnlineStream,
+        sample_rate: i32,
+        @ptr samples: [f32],
+        n: i32,
+    ) = "SherpaOnnxOnlineStreamAcceptWaveform";
+
+    priv fn online_stream_input_finished(stream: OnlineStream) = "SherpaOnnxOnlineStreamInputFinished";
+
+    priv fn online_stream_set_option(
+        stream: OnlineStream,
+        key: std.ffi.CStr,
+        value: std.ffi.CStr,
+    ) = "SherpaOnnxOnlineStreamSetOption";
+
+    priv fn online_stream_get_option(
+        stream: OnlineStream,
+        key: std.ffi.CStr,
+    ) -> Option<std.ffi.CStr> = "SherpaOnnxOnlineStreamGetOption";
+
+    priv fn online_stream_has_option(
+        stream: OnlineStream,
+        key: std.ffi.CStr,
+    ) -> i32 = "SherpaOnnxOnlineStreamHasOption";
+
+    priv fn is_online_stream_ready(
+        rec: OnlineRecognizer,
+        stream: OnlineStream,
+    ) -> i32 = "SherpaOnnxIsOnlineStreamReady";
+
+    priv fn decode_online_stream(
+        rec: OnlineRecognizer,
+        stream: OnlineStream,
+    ) = "SherpaOnnxDecodeOnlineStream";
+
+    priv fn decode_multiple_online_streams(
+        rec: OnlineRecognizer,
+        handles: [u64],
+    ) -> i32 = "sherpa_onnx_blood_decode_multiple_online_streams";
+
+    priv fn online_stream_is_endpoint(
+        rec: OnlineRecognizer,
+        stream: OnlineStream,
+    ) -> i32 = "SherpaOnnxOnlineStreamIsEndpoint";
+
+    priv fn online_stream_reset(
+        rec: OnlineRecognizer,
+        stream: OnlineStream,
+    ) = "SherpaOnnxOnlineStreamReset";
+
+    priv fn get_online_stream_result_as_json(
+        rec: OnlineRecognizer,
+        stream: OnlineStream,
+    ) -> Option<std.ffi.CStr> = "SherpaOnnxGetOnlineStreamResultAsJson";
+
+    priv fn destroy_online_stream_result_json(s: std.ffi.CStr) = "SherpaOnnxDestroyOnlineStreamResultJson";
+
+    priv fn online_config_sizeof() -> u64 = "sherpa_onnx_blood_online_config_sizeof";
+
+    priv fn online_model_config_sizeof() -> u64 = "sherpa_onnx_blood_online_model_config_sizeof";
+
+    priv fn create_keyword_spotter(
+        config: RawKeywordSpotterConfig,
+    ) -> Option<KeywordSpotter> = "sherpa_onnx_blood_create_keyword_spotter";
+
+    priv fn destroy_keyword_spotter(kws: KeywordSpotter) = "SherpaOnnxDestroyKeywordSpotter";
+
+    priv fn create_keyword_stream(kws: KeywordSpotter) -> Option<OnlineStream> = "SherpaOnnxCreateKeywordStream";
+
+    priv fn create_keyword_stream_with_keywords(
+        kws: KeywordSpotter,
+        keywords: std.ffi.CStr,
+    ) -> Option<OnlineStream> = "SherpaOnnxCreateKeywordStreamWithKeywords";
+
+    priv fn is_keyword_stream_ready(
+        kws: KeywordSpotter,
+        stream: OnlineStream,
+    ) -> i32 = "SherpaOnnxIsKeywordStreamReady";
+
+    priv fn decode_keyword_stream(
+        kws: KeywordSpotter,
+        stream: OnlineStream,
+    ) = "SherpaOnnxDecodeKeywordStream";
+
+    priv fn reset_keyword_stream(
+        kws: KeywordSpotter,
+        stream: OnlineStream,
+    ) = "SherpaOnnxResetKeywordStream";
+
+    priv fn decode_multiple_keyword_streams(
+        kws: KeywordSpotter,
+        handles: [u64],
+    ) -> i32 = "sherpa_onnx_blood_decode_multiple_keyword_streams";
+
+    priv fn get_keyword_result_as_json(
+        kws: KeywordSpotter,
+        stream: OnlineStream,
+    ) -> Option<std.ffi.CStr> = "SherpaOnnxGetKeywordResultAsJson";
+
+    priv fn free_keyword_result_json(s: std.ffi.CStr) = "SherpaOnnxFreeKeywordResultJson";
+
+    priv fn kws_config_sizeof() -> u64 = "sherpa_onnx_blood_kws_config_sizeof";
+
+    priv fn create_vad(
+        config: RawVadModelConfig,
+        buffer_size_in_seconds: f32,
+    ) -> Option<VoiceActivityDetector> = "sherpa_onnx_blood_create_vad";
+
+    priv fn destroy_voice_activity_detector(vad: VoiceActivityDetector) = "SherpaOnnxDestroyVoiceActivityDetector";
+
+    priv fn vad_accept_waveform(
+        vad: VoiceActivityDetector,
+        @ptr samples: [f32],
+        n: i32,
+    ) = "SherpaOnnxVoiceActivityDetectorAcceptWaveform";
+
+    priv fn vad_empty(vad: VoiceActivityDetector) -> i32 = "SherpaOnnxVoiceActivityDetectorEmpty";
+
+    priv fn vad_detected(vad: VoiceActivityDetector) -> i32 = "SherpaOnnxVoiceActivityDetectorDetected";
+
+    priv fn vad_pop(vad: VoiceActivityDetector) = "SherpaOnnxVoiceActivityDetectorPop";
+
+    priv fn vad_clear(vad: VoiceActivityDetector) = "SherpaOnnxVoiceActivityDetectorClear";
+
+    priv fn vad_front(
+        vad: VoiceActivityDetector,
+        mut out_meta: RawSpeechSegmentMeta,
+    ) -> Option<RawSpeechSegmentHandle> = "sherpa_onnx_blood_vad_front";
+
+    priv fn vad_reset(vad: VoiceActivityDetector) = "SherpaOnnxVoiceActivityDetectorReset";
+
+    priv fn vad_flush(vad: VoiceActivityDetector) = "SherpaOnnxVoiceActivityDetectorFlush";
+
+    priv fn speech_segment_copy_and_free(
+        seg: RawSpeechSegmentHandle,
+        mut dst: [f32],
+    ) -> i32 = "sherpa_onnx_blood_speech_segment_copy_and_free";
+
+    priv fn vad_config_sizeof() -> u64 = "sherpa_onnx_blood_vad_config_sizeof";
+
+    priv fn create_tts(
+        config: RawOfflineTtsConfig,
+    ) -> Option<OfflineTts> = "sherpa_onnx_blood_create_offline_tts";
+
+    priv fn destroy_offline_tts(tts: OfflineTts) = "SherpaOnnxDestroyOfflineTts";
+
+    priv fn offline_tts_sample_rate(tts: OfflineTts) -> i32 = "SherpaOnnxOfflineTtsSampleRate";
+
+    priv fn offline_tts_num_speakers(tts: OfflineTts) -> i32 = "SherpaOnnxOfflineTtsNumSpeakers";
+
+    priv fn offline_tts_lang(tts: OfflineTts) -> Option<std.ffi.CStr> = "SherpaOnnxOfflineTtsLang";
+
+    priv fn destroy_offline_tts_lang(s: std.ffi.CStr) = "SherpaOnnxDestroyOfflineTtsLang";
+
+    priv fn tts_generate(
+        tts: OfflineTts,
+        text: std.ffi.CStr,
+        meta: RawGenerationMeta,
+        reference_text: std.ffi.CStr,
+        extra: std.ffi.CStr,
+        reference_audio: [f32],
+        flat_cp: [i32],
+        cp_lens: [i32],
+        flat_tok_ptrs: [u64],
+        tok_lens: [i32],
+        mut out_meta: RawWaveMeta,
+    ) -> Option<RawGeneratedAudioHandle> = "sherpa_onnx_blood_tts_generate";
+
+    priv fn tts_generate_with_progress(
+        tts: OfflineTts,
+        text: std.ffi.CStr,
+        meta: RawGenerationMeta,
+        reference_text: std.ffi.CStr,
+        extra: std.ffi.CStr,
+        reference_audio: [f32],
+        flat_cp: [i32],
+        cp_lens: [i32],
+        flat_tok_ptrs: [u64],
+        tok_lens: [i32],
+        mut out_meta: RawWaveMeta,
+        cb: ([f32], f32, std.ffi.Ctx) -> i32,
+        ctx: std.ffi.Ctx,
+    ) -> Option<RawGeneratedAudioHandle> = "sherpa_onnx_blood_tts_generate_with_progress";
+
+    priv fn generated_audio_copy_and_free(
+        audio: RawGeneratedAudioHandle,
+        mut dst: [f32],
+    ) -> i32 = "sherpa_onnx_blood_generated_audio_copy_and_free";
+
+    priv fn tts_config_sizeof() -> u64 = "sherpa_onnx_blood_tts_config_sizeof";
+
+    priv fn tts_model_config_sizeof() -> u64 = "sherpa_onnx_blood_tts_model_config_sizeof";
+
+    priv fn create_offline_speech_denoiser(
+        config: RawOfflineSpeechDenoiserConfig,
+    ) -> Option<OfflineSpeechDenoiser> = "sherpa_onnx_blood_create_offline_speech_denoiser";
+
+    priv fn destroy_offline_speech_denoiser(sd: OfflineSpeechDenoiser) = "SherpaOnnxDestroyOfflineSpeechDenoiser";
+
+    priv fn offline_speech_denoiser_sample_rate(sd: OfflineSpeechDenoiser) -> i32 = "SherpaOnnxOfflineSpeechDenoiserGetSampleRate";
+
+    priv fn offline_speech_denoiser_set_voice_sample(
+        sd: OfflineSpeechDenoiser,
+        @ptr samples: [f32],
+        n: i32,
+        sample_rate: i32,
+    ) -> i32 = "SherpaOnnxOfflineSpeechDenoiserSetVoiceSample";
+
+    priv fn offline_speech_denoiser_run(
+        sd: OfflineSpeechDenoiser,
+        @ptr samples: [f32],
+        n: u64,
+        sample_rate: i32,
+        mut out_meta: RawWaveMeta,
+    ) -> Option<RawDenoisedAudioHandle> = "sherpa_onnx_blood_offline_speech_denoiser_run";
+
+    priv fn create_online_speech_denoiser(
+        config: RawOnlineSpeechDenoiserConfig,
+    ) -> Option<OnlineSpeechDenoiser> = "sherpa_onnx_blood_create_online_speech_denoiser";
+
+    priv fn destroy_online_speech_denoiser(sd: OnlineSpeechDenoiser) = "SherpaOnnxDestroyOnlineSpeechDenoiser";
+
+    priv fn online_speech_denoiser_sample_rate(sd: OnlineSpeechDenoiser) -> i32 = "SherpaOnnxOnlineSpeechDenoiserGetSampleRate";
+
+    priv fn online_speech_denoiser_frame_shift_in_samples(sd: OnlineSpeechDenoiser) -> i32 = "SherpaOnnxOnlineSpeechDenoiserGetFrameShiftInSamples";
+
+    priv fn online_speech_denoiser_set_voice_sample(
+        sd: OnlineSpeechDenoiser,
+        @ptr samples: [f32],
+        n: i32,
+        sample_rate: i32,
+    ) -> i32 = "SherpaOnnxOnlineSpeechDenoiserSetVoiceSample";
+
+    priv fn online_speech_denoiser_run(
+        sd: OnlineSpeechDenoiser,
+        @ptr samples: [f32],
+        n: u64,
+        sample_rate: i32,
+        mut out_meta: RawWaveMeta,
+    ) -> Option<RawDenoisedAudioHandle> = "sherpa_onnx_blood_online_speech_denoiser_run";
+
+    priv fn online_speech_denoiser_flush(
+        sd: OnlineSpeechDenoiser,
+        mut out_meta: RawWaveMeta,
+    ) -> Option<RawDenoisedAudioHandle> = "sherpa_onnx_blood_online_speech_denoiser_flush";
+
+    priv fn online_speech_denoiser_reset(sd: OnlineSpeechDenoiser) = "SherpaOnnxOnlineSpeechDenoiserReset";
+
+    priv fn denoised_audio_copy_and_free(
+        audio: RawDenoisedAudioHandle,
+        mut dst: [f32],
+    ) -> i32 = "sherpa_onnx_blood_denoised_audio_copy_and_free";
+
+    priv fn offline_speech_denoiser_config_sizeof() -> u64 = "sherpa_onnx_blood_offline_speech_denoiser_config_sizeof";
+
+    priv fn online_speech_denoiser_config_sizeof() -> u64 = "sherpa_onnx_blood_online_speech_denoiser_config_sizeof";
+
+    priv fn create_audio_tagging(
+        config: RawAudioTaggingConfig,
+    ) -> Option<AudioTagging> = "sherpa_onnx_blood_create_audio_tagging";
+
+    priv fn destroy_audio_tagging(tagger: AudioTagging) = "SherpaOnnxDestroyAudioTagging";
+
+    priv fn audio_tagging_create_stream(
+        tagger: AudioTagging,
+    ) -> Option<OfflineStream> = "SherpaOnnxAudioTaggingCreateOfflineStream";
+
+    priv fn audio_tagging_compute(
+        tagger: AudioTagging,
+        s: OfflineStream,
+        top_k: i32,
+        mut out_count: u64,
+    ) -> Option<RawAudioEventsHandle> = "sherpa_onnx_blood_audio_tagging_compute";
+
+    priv fn audio_events_get(
+        events: RawAudioEventsHandle,
+        index: u64,
+        count: u64,
+        mut out_index: i32,
+        mut out_prob: f32,
+    ) -> Option<std.ffi.CStr> = "sherpa_onnx_blood_audio_events_get";
+
+    priv fn audio_tagging_free_results(events: RawAudioEventsHandle) = "SherpaOnnxAudioTaggingFreeResults";
+
+    priv fn audio_tagging_config_sizeof() -> u64 = "sherpa_onnx_blood_audio_tagging_config_sizeof";
+
+    priv fn create_slid(
+        config: RawSpokenLanguageIdentificationConfig,
+    ) -> Option<SpokenLanguageIdentification> = "sherpa_onnx_blood_create_slid";
+
+    priv fn destroy_slid(slid: SpokenLanguageIdentification) = "SherpaOnnxDestroySpokenLanguageIdentification";
+
+    priv fn slid_create_stream(
+        slid: SpokenLanguageIdentification,
+    ) -> Option<OfflineStream> = "SherpaOnnxSpokenLanguageIdentificationCreateOfflineStream";
+
+    priv fn slid_compute(
+        slid: SpokenLanguageIdentification,
+        s: OfflineStream,
+    ) -> Option<RawSlidResultHandle> = "SherpaOnnxSpokenLanguageIdentificationCompute";
+
+    priv fn slid_result_lang(r: RawSlidResultHandle) -> Option<std.ffi.CStr> = "sherpa_onnx_blood_slid_result_lang";
+
+    priv fn destroy_slid_result(r: RawSlidResultHandle) = "SherpaOnnxDestroySpokenLanguageIdentificationResult";
+
+    priv fn slid_config_sizeof() -> u64 = "sherpa_onnx_blood_slid_config_sizeof";
+
+    priv fn create_offline_punctuation(
+        config: RawOfflinePunctuationConfig,
+    ) -> Option<OfflinePunctuation> = "sherpa_onnx_blood_create_offline_punctuation";
+
+    priv fn destroy_offline_punctuation(p: OfflinePunctuation) = "SherpaOnnxDestroyOfflinePunctuation";
+
+    priv fn offline_punctuation_add_punct(
+        p: OfflinePunctuation,
+        text: std.ffi.CStr,
+    ) -> Option<std.ffi.CStr> = "SherpaOfflinePunctuationAddPunct";
+
+    priv fn offline_punctuation_free_text(text: std.ffi.CStr) = "SherpaOfflinePunctuationFreeText";
+
+    priv fn offline_punctuation_config_sizeof() -> u64 = "sherpa_onnx_blood_offline_punctuation_config_sizeof";
+
+    priv fn create_online_punctuation(
+        config: RawOnlinePunctuationConfig,
+    ) -> Option<OnlinePunctuation> = "sherpa_onnx_blood_create_online_punctuation";
+
+    priv fn destroy_online_punctuation(p: OnlinePunctuation) = "SherpaOnnxDestroyOnlinePunctuation";
+
+    priv fn online_punctuation_add_punct(
+        p: OnlinePunctuation,
+        text: std.ffi.CStr,
+    ) -> Option<std.ffi.CStr> = "SherpaOnnxOnlinePunctuationAddPunct";
+
+    priv fn online_punctuation_free_text(text: std.ffi.CStr) = "SherpaOnnxOnlinePunctuationFreeText";
+
+    priv fn online_punctuation_config_sizeof() -> u64 = "sherpa_onnx_blood_online_punctuation_config_sizeof";
+
+    priv fn create_speaker_embedding_extractor(
+        config: RawSpeakerEmbeddingExtractorConfig,
+    ) -> Option<SpeakerEmbeddingExtractor> = "sherpa_onnx_blood_create_speaker_embedding_extractor";
+
+    priv fn destroy_speaker_embedding_extractor(
+        e: SpeakerEmbeddingExtractor,
+    ) = "SherpaOnnxDestroySpeakerEmbeddingExtractor";
+
+    priv fn speaker_embedding_extractor_dim(
+        e: SpeakerEmbeddingExtractor,
+    ) -> i32 = "SherpaOnnxSpeakerEmbeddingExtractorDim";
+
+    priv fn speaker_embedding_extractor_create_stream(
+        e: SpeakerEmbeddingExtractor,
+    ) -> Option<OnlineStream> = "SherpaOnnxSpeakerEmbeddingExtractorCreateStream";
+
+    priv fn speaker_embedding_extractor_is_ready(
+        e: SpeakerEmbeddingExtractor,
+        s: OnlineStream,
+    ) -> i32 = "SherpaOnnxSpeakerEmbeddingExtractorIsReady";
+
+    priv fn speaker_embedding_extractor_compute(
+        e: SpeakerEmbeddingExtractor,
+        s: OnlineStream,
+        mut dst: [f32],
+    ) -> i32 = "sherpa_onnx_blood_speaker_embedding_extractor_compute";
+
+    priv fn speaker_embedding_extractor_config_sizeof() -> u64 = "sherpa_onnx_blood_speaker_embedding_extractor_config_sizeof";
+
+    priv fn create_speaker_embedding_manager(
+        dim: i32,
+    ) -> Option<SpeakerEmbeddingManager> = "SherpaOnnxCreateSpeakerEmbeddingManager";
+
+    priv fn destroy_speaker_embedding_manager(
+        m: SpeakerEmbeddingManager,
+    ) = "SherpaOnnxDestroySpeakerEmbeddingManager";
+
+    priv fn speaker_manager_add(
+        m: SpeakerEmbeddingManager,
+        name: std.ffi.CStr,
+        @ptr v: [f32],
+    ) -> i32 = "SherpaOnnxSpeakerEmbeddingManagerAdd";
+
+    priv fn speaker_manager_add_list_flattened(
+        m: SpeakerEmbeddingManager,
+        name: std.ffi.CStr,
+        @ptr v: [f32],
+        n: i32,
+    ) -> i32 = "SherpaOnnxSpeakerEmbeddingManagerAddListFlattened";
+
+    priv fn speaker_manager_remove(
+        m: SpeakerEmbeddingManager,
+        name: std.ffi.CStr,
+    ) -> i32 = "SherpaOnnxSpeakerEmbeddingManagerRemove";
+
+    priv fn speaker_manager_search(
+        m: SpeakerEmbeddingManager,
+        @ptr v: [f32],
+        threshold: f32,
+    ) -> Option<std.ffi.CStr> = "SherpaOnnxSpeakerEmbeddingManagerSearch";
+
+    priv fn speaker_manager_free_search(
+        name: std.ffi.CStr,
+    ) = "SherpaOnnxSpeakerEmbeddingManagerFreeSearch";
+
+    priv fn speaker_manager_best_matches(
+        m: SpeakerEmbeddingManager,
+        @ptr v: [f32],
+        threshold: f32,
+        n: i32,
+        mut out_count: u64,
+    ) -> Option<RawBestMatchesHandle> = "sherpa_onnx_blood_speaker_manager_best_matches";
+
+    priv fn speaker_best_matches_get(
+        r: RawBestMatchesHandle,
+        index: u64,
+        mut out_score: f32,
+    ) -> Option<std.ffi.CStr> = "sherpa_onnx_blood_speaker_best_matches_get";
+
+    priv fn speaker_manager_free_best_matches(
+        r: RawBestMatchesHandle,
+    ) = "SherpaOnnxSpeakerEmbeddingManagerFreeBestMatches";
+
+    priv fn speaker_manager_verify(
+        m: SpeakerEmbeddingManager,
+        name: std.ffi.CStr,
+        @ptr v: [f32],
+        threshold: f32,
+    ) -> i32 = "SherpaOnnxSpeakerEmbeddingManagerVerify";
+
+    priv fn speaker_manager_contains(
+        m: SpeakerEmbeddingManager,
+        name: std.ffi.CStr,
+    ) -> i32 = "SherpaOnnxSpeakerEmbeddingManagerContains";
+
+    priv fn speaker_manager_num_speakers(
+        m: SpeakerEmbeddingManager,
+    ) -> i32 = "SherpaOnnxSpeakerEmbeddingManagerNumSpeakers";
+
+    priv fn speaker_manager_dim(
+        m: SpeakerEmbeddingManager,
+    ) -> i32 = "SherpaOnnxSpeakerEmbeddingManagerDim";
+
+    priv fn speaker_manager_all_speakers(
+        m: SpeakerEmbeddingManager,
+        mut out_count: u64,
+    ) -> Option<RawSpeakerNamesHandle> = "sherpa_onnx_blood_speaker_manager_all_speakers";
+
+    priv fn speaker_all_speakers_get(
+        names: RawSpeakerNamesHandle,
+        index: u64,
+        count: u64,
+    ) -> Option<std.ffi.CStr> = "sherpa_onnx_blood_speaker_all_speakers_get";
+
+    priv fn speaker_manager_free_all_speakers(
+        names: RawSpeakerNamesHandle,
+    ) = "SherpaOnnxSpeakerEmbeddingManagerFreeAllSpeakers";
+
+    priv fn speaker_manager_get_embedding(
+        m: SpeakerEmbeddingManager,
+        name: std.ffi.CStr,
+        mut dst: [f32],
+    ) -> i32 = "sherpa_onnx_blood_speaker_manager_get_embedding";
+
+    priv fn create_offline_diarization(
+        config: RawOfflineSpeakerDiarizationConfig,
+    ) -> Option<OfflineSpeakerDiarization> = "sherpa_onnx_blood_create_offline_diarization";
+
+    priv fn destroy_offline_speaker_diarization(
+        sd: OfflineSpeakerDiarization,
+    ) = "SherpaOnnxDestroyOfflineSpeakerDiarization";
+
+    priv fn offline_speaker_diarization_sample_rate(
+        sd: OfflineSpeakerDiarization,
+    ) -> i32 = "SherpaOnnxOfflineSpeakerDiarizationGetSampleRate";
+
+    priv fn offline_speaker_diarization_set_config(
+        sd: OfflineSpeakerDiarization,
+        config: RawOfflineSpeakerDiarizationConfig,
+    ) = "sherpa_onnx_blood_offline_diarization_set_config";
+
+    priv fn offline_speaker_diarization_create_stream(
+        sd: OfflineSpeakerDiarization,
+    ) -> Option<OfflineStream> = "SherpaOnnxOfflineSpeakerDiarizationCreateOfflineStream";
+
+    priv fn offline_diarization_process(
+        sd: OfflineSpeakerDiarization,
+        samples: [f32],
+        mut out_meta: RawOfflineDiarizationMeta,
+    ) -> Option<RawOfflineDiarizationResultHandle> = "sherpa_onnx_blood_offline_diarization_process";
+
+    priv fn offline_diarization_process_with_callback(
+        sd: OfflineSpeakerDiarization,
+        samples: [f32],
+        mut out_meta: RawOfflineDiarizationMeta,
+        cb: (i32, i32, std.ffi.Ctx) -> i32,
+        ctx: std.ffi.Ctx,
+    ) -> Option<RawOfflineDiarizationResultHandle> = "sherpa_onnx_blood_offline_diarization_process_with_callback";
+
+    priv fn offline_diarization_process_stream(
+        sd: OfflineSpeakerDiarization,
+        stream: OfflineStream,
+        mut out_meta: RawOfflineDiarizationMeta,
+    ) -> Option<RawOfflineDiarizationResultHandle> = "sherpa_onnx_blood_offline_diarization_process_stream";
+
+    priv fn offline_diarization_process_stream_with_callback(
+        sd: OfflineSpeakerDiarization,
+        stream: OfflineStream,
+        mut out_meta: RawOfflineDiarizationMeta,
+        cb: (i32, i32, std.ffi.Ctx) -> i32,
+        ctx: std.ffi.Ctx,
+    ) -> Option<RawOfflineDiarizationResultHandle> = "sherpa_onnx_blood_offline_diarization_process_stream_with_callback";
+
+    priv fn offline_diarization_copy_segments_and_free(
+        r: RawOfflineDiarizationResultHandle,
+        mut dst: [OfflineSpeakerDiarizationSegment],
+    ) -> i32 = "sherpa_onnx_blood_offline_diarization_copy_segments_and_free";
+
+    priv fn offline_diarization_config_sizeof() -> u64 = "sherpa_onnx_blood_offline_diarization_config_sizeof";
+
+    priv fn create_source_separation(
+        config: RawOfflineSourceSeparationConfig,
+    ) -> Option<OfflineSourceSeparation> = "sherpa_onnx_blood_create_source_separation";
+
+    priv fn destroy_offline_source_separation(
+        ss: OfflineSourceSeparation,
+    ) = "SherpaOnnxDestroyOfflineSourceSeparation";
+
+    priv fn source_separation_output_sample_rate(
+        ss: OfflineSourceSeparation,
+    ) -> i32 = "SherpaOnnxOfflineSourceSeparationGetOutputSampleRate";
+
+    priv fn source_separation_num_stems(
+        ss: OfflineSourceSeparation,
+    ) -> i32 = "SherpaOnnxOfflineSourceSeparationGetNumberOfStems";
+
+    priv fn source_separation_config_sizeof() -> u64 = "sherpa_onnx_blood_source_separation_config_sizeof";
+
+    priv fn source_separation_process(
+        ss: OfflineSourceSeparation,
+        @ptr flat: [f32],
+        num_channels: i32,
+        num_samples: i32,
+        sample_rate: i32,
+        mut out_meta: RawSourceSeparationMeta,
+    ) -> Option<RawSourceSeparationOutputHandle> = "sherpa_onnx_blood_source_separation_process";
+
+    priv fn source_separation_process_with_callback(
+        ss: OfflineSourceSeparation,
+        @ptr flat: [f32],
+        num_channels: i32,
+        num_samples: i32,
+        sample_rate: i32,
+        mut out_meta: RawSourceSeparationMeta,
+        cb: (i32, i32, std.ffi.Ctx) -> i32,
+        ctx: std.ffi.Ctx,
+    ) -> Option<RawSourceSeparationOutputHandle> = "sherpa_onnx_blood_source_separation_process_with_callback";
+
+    priv fn source_separation_stem_meta(
+        out: RawSourceSeparationOutputHandle,
+        stem_idx: u64,
+        mut out_num_channels: i32,
+        mut out_num_samples: i32,
+    ) -> i32 = "sherpa_onnx_blood_source_separation_stem_meta";
+
+    priv fn source_separation_stem_copy_channel(
+        out: RawSourceSeparationOutputHandle,
+        stem_idx: u64,
+        ch_idx: u64,
+        mut dst: [f32],
+    ) -> i32 = "sherpa_onnx_blood_source_separation_stem_copy_channel";
+
+    priv fn destroy_source_separation_output(
+        out: RawSourceSeparationOutputHandle,
+    ) = "SherpaOnnxDestroySourceSeparationOutput";
+
+    priv fn create_forced_aligner(
+        config: RawForcedAlignerConfig,
+    ) -> Option<ForcedAligner> = "sherpa_onnx_blood_create_forced_aligner";
+
+    priv fn destroy_forced_aligner(
+        aligner: ForcedAligner,
+    ) = "SherpaOnnxDestroyForcedAligner";
+
+    priv fn forced_aligner_create_stream(
+        aligner: ForcedAligner,
+    ) -> Option<OfflineStream> = "SherpaOnnxForcedAlignerCreateStream";
+
+    priv fn forced_aligner_compute(
+        aligner: ForcedAligner,
+        stream: OfflineStream,
+        text: std.ffi.CStr,
+    ) -> Option<RawForcedAlignmentResultHandle> = "SherpaOnnxForcedAlignerCompute";
+
+    priv fn destroy_forced_alignment_result(
+        r: RawForcedAlignmentResultHandle,
+    ) = "SherpaOnnxDestroyForcedAlignmentResult";
+
+    priv fn forced_aligner_config_sizeof() -> u64 = "sherpa_onnx_blood_forced_aligner_config_sizeof";
+
+    priv fn forced_alignment_meta(
+        r: RawForcedAlignmentResultHandle,
+        mut out_duration: f32,
+        mut out_num_tiers: i32,
+    ) -> Option<std.ffi.CStr> = "sherpa_onnx_blood_forced_alignment_meta";
+
+    priv fn forced_alignment_tier_meta(
+        r: RawForcedAlignmentResultHandle,
+        tier_idx: u64,
+        mut out_num_intervals: i32,
+    ) -> Option<std.ffi.CStr> = "sherpa_onnx_blood_forced_alignment_tier_meta";
+
+    priv fn forced_alignment_interval_get(
+        r: RawForcedAlignmentResultHandle,
+        tier_idx: u64,
+        interval_idx: u64,
+        mut out_start: f32,
+        mut out_end: f32,
+    ) -> Option<std.ffi.CStr> = "sherpa_onnx_blood_forced_alignment_interval_get";
+
+    priv fn create_offline_diacritization(
+        config: RawOfflineDiacritizationConfig,
+    ) -> Option<OfflineDiacritization> = "sherpa_onnx_blood_create_offline_diacritization";
+
+    priv fn destroy_offline_diacritization(
+        diacrt: OfflineDiacritization,
+    ) = "SherpaOnnxDestroyOfflineDiacritization";
+
+    priv fn offline_diacritization_add_diacritics(
+        diacrt: OfflineDiacritization,
+        text: std.ffi.CStr,
+    ) -> Option<std.ffi.CStr> = "SherpaOfflineDiacritizationAddDiacritics";
+
+    priv fn offline_diacritization_free_text(
+        text: std.ffi.CStr,
+    ) = "SherpaOfflineDiacritizationFreeText";
+
+    priv fn offline_diacritization_config_sizeof() -> u64 = "sherpa_onnx_blood_offline_diacritization_config_sizeof";
+}

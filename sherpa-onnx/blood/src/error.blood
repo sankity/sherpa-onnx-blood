@@ -1,0 +1,14 @@
+namespace sherpa_onnx
+
+/// Failure categories reported by sherpa-onnx wrappers.
+@derive(std.Eq, std.Show, Copy)
+pub enum Error {
+    NullPointer,
+    InvalidArgument,
+    InvalidUtf8,
+    CreateFailed,
+    IoFailed,
+    DecodeFailed,
+    BufferTooSmall,
+    FeatureDisabled,
+}

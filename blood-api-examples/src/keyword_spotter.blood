@@ -1,0 +1,94 @@
+namespace blood_api_examples.keyword_spotter
+
+priv fn run() needs { std.sys.Stdio, sherpa_onnx.Native } fails { std.sys.IoError, sherpa_onnx.Error } {
+    let wave: sherpa_onnx.Wave = sherpa_onnx.read_wave("./sherpa-onnx-kws-zipformer-wenetspeech-3.3M-2024-01-01-mobile/test_wavs/3.wav")?
+    let config: sherpa_onnx.KeywordSpotterConfig = sherpa_onnx.KeywordSpotterConfig {
+        model_config: sherpa_onnx.OnlineModelConfig {
+            transducer: sherpa_onnx.OnlineTransducerModelConfig {
+                encoder: "./sherpa-onnx-kws-zipformer-wenetspeech-3.3M-2024-01-01-mobile/encoder-epoch-12-avg-2-chunk-16-left-64.int8.onnx",
+                decoder: "./sherpa-onnx-kws-zipformer-wenetspeech-3.3M-2024-01-01-mobile/decoder-epoch-12-avg-2-chunk-16-left-64.onnx",
+                joiner: "./sherpa-onnx-kws-zipformer-wenetspeech-3.3M-2024-01-01-mobile/joiner-epoch-12-avg-2-chunk-16-left-64.int8.onnx",
+            },
+            tokens: "./sherpa-onnx-kws-zipformer-wenetspeech-3.3M-2024-01-01-mobile/tokens.txt",
+            num_threads: 1i32,
+            provider: "cpu",
+            debug: false,
+        },
+        keywords_file: "./sherpa-onnx-kws-zipformer-wenetspeech-3.3M-2024-01-01-mobile/test_wavs/test_keywords.txt",
+        max_active_paths: 4i32,
+        keywords_score: 3.0f32,
+        keywords_threshold: 0.1f32,
+    }
+    let kws: sherpa_onnx.KeywordSpotter = sherpa_onnx.KeywordSpotter.create(config)?
+    defer sherpa_onnx.KeywordSpotter.close(move kws)
+    let stream: sherpa_onnx.OnlineStream = kws.create_stream()?
+    defer sherpa_onnx.OnlineStream.close(move stream)
+
+    let samples: [f32] = wave.samples.view_of()
+    let total: u64 = samples.len()
+    let chunk: u64 = (wave.sample_rate / 10i32).to_u64()
+    if chunk == 0u64 {
+        fail sherpa_onnx.Error.InvalidArgument
+    }
+    let detected: u64 = 0u64
+    let start: u64 = 0u64
+    while start < total {
+        let end: u64 = if start + chunk < total { start + chunk } else { total }
+        stream.accept_waveform(wave.sample_rate, samples[start..end])?
+        while kws.is_ready(stream) {
+            kws.decode(stream)
+            let result: sherpa_onnx.KeywordResult = kws.get_result(stream)?
+            if !result.keyword.is_empty() {
+                detected += 1u64
+                std.sys.Stdio.write_out(
+                    "Detected keyword: ${result.keyword} at ${result.start_time}s\n",
+                )?
+                kws.reset(stream)
+            }
+        }
+        start = end
+    }
+
+    // Tail padding (~0.5s) so the last frames can trigger.
+    let tail_len: u64 = wave.sample_rate.to_u64() / 2u64
+    let tail: Vec<f32> = Vec.filled(tail_len, 0.0f32)
+    stream.accept_waveform(wave.sample_rate, tail.view_of())?
+    stream.input_finished()
+    while kws.is_ready(stream) {
+        kws.decode(stream)
+        let result: sherpa_onnx.KeywordResult = kws.get_result(stream)?
+        if !result.keyword.is_empty() {
+            detected += 1u64
+            std.sys.Stdio.write_out(
+                "Detected keyword: ${result.keyword} at ${result.start_time}s\n",
+            )?
+            kws.reset(stream)
+        }
+    }
+    std.sys.Stdio.write_out("Total detected: $detected\n")?
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    provide { sherpa_onnx.Native } {
+        try {
+            run()?
+            0u8
+        } catch {
+            std.sys.IoError { .. } => {
+                std.sys.Stdio.eprintln("keyword_spotter: I/O error")
+                1u8
+            },
+            sherpa_onnx.Error.NullPointer
+            | sherpa_onnx.Error.InvalidArgument
+            | sherpa_onnx.Error.InvalidUtf8
+            | sherpa_onnx.Error.CreateFailed
+            | sherpa_onnx.Error.IoFailed
+            | sherpa_onnx.Error.DecodeFailed
+            | sherpa_onnx.Error.BufferTooSmall
+            | sherpa_onnx.Error.FeatureDisabled => {
+                std.sys.Stdio.eprintln("keyword_spotter: keyword spotting failed")
+                1u8
+            },
+        }
+    }
+}

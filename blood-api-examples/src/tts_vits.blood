@@ -1,0 +1,99 @@
+namespace blood_api_examples.tts_vits
+
+priv fn run() needs { std.sys.Stdio, sherpa_onnx.Native } fails { std.sys.IoError, sherpa_onnx.Error } {
+    let model: str = "./vits-piper-en_US-amy-low/en_US-amy-low.onnx"
+    let tokens: str = "./vits-piper-en_US-amy-low/tokens.txt"
+    let lexicon: str = "./lexicon-en-us.txt"
+    let output: str = "./generated-vits-en-lexicon-blood.wav"
+    let text: str = "Liliana, the most beautiful and lovely assistant of our team!"
+
+    let config: sherpa_onnx.OfflineTtsConfig = sherpa_onnx.OfflineTtsConfig {
+        model: sherpa_onnx.OfflineTtsModelConfig {
+            vits: sherpa_onnx.OfflineTtsVitsModelConfig {
+                model: model,
+                tokens: tokens,
+                lexicon: lexicon,
+            },
+            num_threads: 2i32,
+        },
+    }
+    let tts: sherpa_onnx.OfflineTts = sherpa_onnx.OfflineTts.create(config)?
+    defer sherpa_onnx.OfflineTts.close(move tts)
+
+    let sample_rate: i32 = tts.sample_rate()
+    let num_speakers: i32 = tts.num_speakers()
+    let lang: str = tts.lang()?
+    std.sys.Stdio.write_out(
+        "Sample rate: $sample_rate\nNum speakers: $num_speakers\nLanguage: $lang\n",
+    )?
+
+    let gen_config: sherpa_onnx.GenerationConfig = sherpa_onnx.GenerationConfig {
+        sid: 0i32,
+        speed: 1.0f32,
+    }
+    let chunks: u64 = 0u64
+    let audio: sherpa_onnx.GeneratedAudio = tts.generate_with_progress(
+        text,
+        gen_config,
+        { (samples: [f32], progress: f32) -> bool =>
+            chunks += 1u64
+            let percent: f32 = progress * 100.0f32
+            std.sys.Stdio.write_out(
+                "chunk $chunks: ${samples.len()} samples, progress=${percent}%\n",
+            ) ?? ()
+            true
+        },
+    )?
+    if audio.samples.len() == 0u64 || audio.sample_rate <= 0i32 {
+        fail sherpa_onnx.Error.DecodeFailed
+    }
+    let duration: f32 = audio.samples.len().to_f32() / audio.sample_rate.to_f32()
+    std.sys.Stdio.write_out("Chunks: $chunks\nAudio duration: ${duration} s\n")?
+    audio.save(output)?
+    std.sys.Stdio.write_out("Saved to: $output\n")?
+
+    let cancel_chunks: u64 = 0u64
+    let cancel_audio: sherpa_onnx.GeneratedAudio = tts.generate_with_progress(
+        "Hello world. Goodbye world.",
+        gen_config,
+        { (samples: [f32], progress: f32) -> bool =>
+            cancel_chunks += 1u64
+            let percent: f32 = progress * 100.0f32
+            std.sys.Stdio.write_out(
+                "cancel chunk $cancel_chunks: ${samples.len()} samples, progress=${percent}%\n",
+            ) ?? ()
+            false
+        },
+    )?
+    if cancel_chunks == 0u64 || cancel_audio.samples.len() == 0u64 {
+        fail sherpa_onnx.Error.DecodeFailed
+    }
+    std.sys.Stdio.write_out(
+        "Cancelled after $cancel_chunks chunk(s), kept ${cancel_audio.samples.len()} samples\n",
+    )?
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    provide { sherpa_onnx.Native } {
+        try {
+            run()?
+            0u8
+        } catch {
+            std.sys.IoError { .. } => {
+                std.sys.Stdio.eprintln("tts_vits: I/O error")
+                1u8
+            },
+            sherpa_onnx.Error.NullPointer
+            | sherpa_onnx.Error.InvalidArgument
+            | sherpa_onnx.Error.InvalidUtf8
+            | sherpa_onnx.Error.CreateFailed
+            | sherpa_onnx.Error.IoFailed
+            | sherpa_onnx.Error.DecodeFailed
+            | sherpa_onnx.Error.BufferTooSmall
+            | sherpa_onnx.Error.FeatureDisabled => {
+                std.sys.Stdio.eprintln("tts_vits: TTS failed")
+                1u8
+            },
+        }
+    }
+}

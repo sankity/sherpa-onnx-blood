@@ -1,0 +1,104 @@
+namespace sherpa_onnx
+
+test "online: raw config layout matches native ABI sizes" {
+    provide { Native } {
+        assert std.mem.size_of<RawOnlineRecognizerConfig>() == Native.online_config_sizeof()
+        assert std.mem.size_of<RawOnlineModelConfig>() == Native.online_model_config_sizeof()
+    }
+}
+
+test "online: config defaults match the C API defaults" {
+    provide { Native } {
+        assert Native.online_config_sizeof() > 0u64
+        let cfg: OnlineRecognizerConfig = OnlineRecognizerConfig {}
+        assert cfg.feat_config.sample_rate == 16000i32
+        assert cfg.feat_config.feature_dim == 80i32
+        assert cfg.model_config.num_threads == 1i32
+        assert !cfg.model_config.debug
+        assert cfg.model_config.provider == "cpu"
+        assert cfg.model_config.modeling_unit == "cjkchar"
+        assert cfg.decoding_method == "greedy_search"
+        assert cfg.max_active_paths == 4i32
+        assert !cfg.enable_endpoint
+        assert cfg.rule1_min_trailing_silence == 2.4f32
+        assert cfg.rule2_min_trailing_silence == 1.2f32
+        assert cfg.rule3_min_utterance_length == 20.0f32
+        assert cfg.hotwords_score == 1.5f32
+        assert cfg.ctc_fst_decoder_config.max_active == 3000i32
+        assert cfg.blank_penalty == 0.0f32
+    }
+}
+
+test "online: result JSON decodes all fields" {
+    provide { Native } {
+        assert Native.online_config_sizeof() > 0u64
+        let json: str = r#"{"text": " Hello world", "tokens": [" Hel", "lo", " world"], "timestamps": [0.24, 0.40, 0.64], "ys_probs": [-0.010050, -0.693147, -0.250000], "lm_probs": [0.0, -0.5, 0.25], "context_scores": [0.0, 1.5, 0.0], "segment": 2, "words": [0, 1], "num_trailing_blanks": 3, "start_time": 1.25, "is_final": true, "is_eof": false}"#
+        let result: OnlineRecognizerResult = std.json.decode<OnlineRecognizerResult>(json)?
+        assert result.text == " Hello world"
+        assert result.tokens.len() == 3u64
+        assert result.tokens[2] == " world"
+        assert result.timestamps.len() == 3u64
+        assert (result.timestamps[1] - 0.40f32).abs() < 0.001f32
+        assert result.ys_probs.len() == 3u64
+        assert (result.ys_probs[1] + 0.693147f32).abs() < 0.001f32
+        assert result.lm_probs.len() == 3u64
+        assert (result.lm_probs[1] + 0.5f32).abs() < 0.001f32
+        assert result.context_scores.len() == 3u64
+        assert (result.context_scores[1] - 1.5f32).abs() < 0.001f32
+        assert result.segment == 2i32
+        assert result.words.len() == 2u64
+        assert result.words[1] == 1i32
+        assert result.num_trailing_blanks == 3i32
+        assert (result.start_time - 1.25f32).abs() < 0.001f32
+        assert result.is_final
+        assert !result.is_eof
+    }
+}
+
+test "online: embedded NUL path fails with InvalidArgument" {
+    provide { Native } {
+        let cfg: OnlineRecognizerConfig = OnlineRecognizerConfig {
+            model_config: OnlineModelConfig {
+                kaldi: KaldiModelConfig { model_dir: "bad\0path" },
+            },
+        }
+        let err: Error = try {
+            let r: OnlineRecognizer = OnlineRecognizer.create(cfg)?
+            OnlineRecognizer.close(move r)
+            Error.NullPointer
+        } catch {
+            e => e,
+        }
+        assert err == Error.InvalidArgument
+    }
+}
+
+test "online: embedded NUL buffer fails with InvalidArgument" {
+    provide { Native } {
+        let cfg: OnlineRecognizerConfig = OnlineRecognizerConfig {
+            hotwords_buf: "bad\0hotwords",
+        }
+        let err: Error = try {
+            let r: OnlineRecognizer = OnlineRecognizer.create(cfg)?
+            OnlineRecognizer.close(move r)
+            Error.NullPointer
+        } catch {
+            e => e,
+        }
+        assert err == Error.InvalidArgument
+    }
+}
+
+test "online: empty config fails recognizer creation" {
+    provide { Native } {
+        let cfg: OnlineRecognizerConfig = OnlineRecognizerConfig {}
+        let err: Error = try {
+            let r: OnlineRecognizer = OnlineRecognizer.create(cfg)?
+            OnlineRecognizer.close(move r)
+            Error.NullPointer
+        } catch {
+            e => e,
+        }
+        assert err == Error.CreateFailed
+    }
+}

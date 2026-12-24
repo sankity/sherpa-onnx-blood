@@ -1,0 +1,391 @@
+namespace sherpa_onnx
+
+/// Speaker embedding extractor model configuration.
+pub struct SpeakerEmbeddingExtractorConfig {
+    pub model: str = ""
+    pub num_threads: i32 = 1i32
+    pub debug: bool = false
+    pub provider: str = "cpu"
+}
+
+/// One speaker match returned by `SpeakerEmbeddingManager.best_matches`.
+pub struct SpeakerMatch {
+    pub name: str
+    pub score: f32
+}
+
+/// Speaker embedding extractor.
+@repr(transparent)
+pub linear struct SpeakerEmbeddingExtractor {
+    priv raw: u64,
+}
+
+/// Speaker embedding manager holding enrolled speakers.
+@repr(transparent)
+pub linear struct SpeakerEmbeddingManager {
+    priv raw: u64,
+}
+
+/// Create a speaker embedding extractor from `config`.
+pub fn SpeakerEmbeddingExtractor.create(
+    config: SpeakerEmbeddingExtractorConfig,
+) -> SpeakerEmbeddingExtractor needs { Native } fails { Error } {
+    provide { std.mem.Arena } {
+        let raw: RawSpeakerEmbeddingExtractorConfig =
+            RawSpeakerEmbeddingExtractorConfig {
+                model: to_cstr_ptr(config.model)?,
+                num_threads: config.num_threads,
+                debug: if config.debug { 1i32 } else { 0i32 },
+                provider: to_cstr_ptr(config.provider)?,
+            }
+        match Native.create_speaker_embedding_extractor(raw) {
+            .Some(e) => e,
+            .None => fail Error.CreateFailed,
+        }
+    }
+}
+
+/// Return the embedding dimension produced by the extractor.
+pub fn SpeakerEmbeddingExtractor.dim(
+    ex: SpeakerEmbeddingExtractor,
+) -> i32 needs { Native } {
+    Native.speaker_embedding_extractor_dim(ex)
+}
+
+/// Create a stream for one utterance.
+pub fn SpeakerEmbeddingExtractor.create_stream(
+    ex: SpeakerEmbeddingExtractor,
+) -> OnlineStream needs { Native } fails { Error } {
+    match Native.speaker_embedding_extractor_create_stream(ex) {
+        .Some(s) => s,
+        .None => fail Error.CreateFailed,
+    }
+}
+
+/// Whether the stream holds enough audio to compute an embedding.
+pub fn SpeakerEmbeddingExtractor.is_ready(
+    ex: SpeakerEmbeddingExtractor,
+    stream: OnlineStream,
+) -> bool needs { Native } {
+    Native.speaker_embedding_extractor_is_ready(ex, stream) != 0i32
+}
+
+/// Compute the embedding of a stream.
+pub fn SpeakerEmbeddingExtractor.compute(
+    ex: SpeakerEmbeddingExtractor,
+    stream: OnlineStream,
+) -> Vec<f32> needs { Native } fails { Error } {
+    let dim: i32 = ex.dim()
+    if dim <= 0i32 {
+        fail Error.InvalidArgument
+    }
+    let n: u64 = dim.to_u64()
+    let out: Vec<f32> = Vec.filled(n, 0.0f32)
+    let rc: i32 = Native.speaker_embedding_extractor_compute(
+        ex,
+        stream,
+        mut out.slice_mut(0u64, n),
+    )
+    if rc != 1i32 {
+        fail Error.DecodeFailed
+    }
+    out
+}
+
+/// Destroy an extractor.
+pub fn SpeakerEmbeddingExtractor.close(
+    move ex: SpeakerEmbeddingExtractor,
+) needs { Native } {
+    Native.destroy_speaker_embedding_extractor(ex)
+    let SpeakerEmbeddingExtractor { raw } = ex
+    let _ = raw
+}
+
+/// Create a manager for embeddings of dimension `dim`.
+pub fn SpeakerEmbeddingManager.create(
+    dim: i32,
+) -> SpeakerEmbeddingManager needs { Native } fails { Error } {
+    if dim <= 0i32 {
+        fail Error.InvalidArgument
+    }
+    match Native.create_speaker_embedding_manager(dim) {
+        .Some(m) => m,
+        .None => fail Error.CreateFailed,
+    }
+}
+
+/// Return the embedding dimension the manager expects.
+pub fn SpeakerEmbeddingManager.dim(
+    mgr: SpeakerEmbeddingManager,
+) -> i32 needs { Native } {
+    Native.speaker_manager_dim(mgr)
+}
+
+/// Return the number of enrolled speakers.
+pub fn SpeakerEmbeddingManager.num_speakers(
+    mgr: SpeakerEmbeddingManager,
+) -> i32 needs { Native } {
+    Native.speaker_manager_num_speakers(mgr)
+}
+
+/// Whether `name` is enrolled.
+pub fn SpeakerEmbeddingManager.contains(
+    mgr: SpeakerEmbeddingManager,
+    name: str,
+) -> bool needs { Native } fails { Error } {
+    provide { std.mem.Arena } {
+        let c_name: std.ffi.CStr = to_cstr(name)?
+        Native.speaker_manager_contains(mgr, c_name) == 1i32
+    }
+}
+
+/// Enroll one embedding for `name`.
+pub fn SpeakerEmbeddingManager.add(
+    mgr: SpeakerEmbeddingManager,
+    name: str,
+    embedding: [f32],
+) -> bool needs { Native } fails { Error } {
+    let dim: i32 = mgr.dim()
+    if dim <= 0i32 || name.is_empty() || embedding.len != dim.to_u64() {
+        fail Error.InvalidArgument
+    }
+    provide { std.mem.Arena } {
+        let c_name: std.ffi.CStr = to_cstr(name)?
+        Native.speaker_manager_add(mgr, c_name, embedding) == 1i32
+    }
+}
+
+/// Enroll several embeddings for `name`.
+pub fn SpeakerEmbeddingManager.add_list(
+    mgr: SpeakerEmbeddingManager,
+    name: str,
+    embeddings: Vec<Vec<f32>>,
+) -> bool needs { Native } fails { Error } {
+    let dim: i32 = mgr.dim()
+    if dim <= 0i32 || name.is_empty() || embeddings.len() == 0u64 ||
+        embeddings.len() > std.i32.MAX.to_u64() {
+        fail Error.InvalidArgument
+    }
+    let wanted: u64 = dim.to_u64()
+    let n: i32 = embeddings.len().to_i32()
+    let flat: Vec<f32> = Vec.with_capacity(embeddings.len() * wanted)
+    for row in embeddings {
+        if row.len() != wanted {
+            fail Error.InvalidArgument
+        }
+        for x in row {
+            flat.push(x)
+        }
+    }
+    provide { std.mem.Arena } {
+        let c_name: std.ffi.CStr = to_cstr(name)?
+        Native.speaker_manager_add_list_flattened(
+            mgr,
+            c_name,
+            flat.view_of(),
+            n,
+        ) == 1i32
+    }
+}
+
+/// Remove `name` from the manager.
+pub fn SpeakerEmbeddingManager.remove(
+    mgr: SpeakerEmbeddingManager,
+    name: str,
+) -> bool needs { Native } fails { Error } {
+    provide { std.mem.Arena } {
+        let c_name: std.ffi.CStr = to_cstr(name)?
+        Native.speaker_manager_remove(mgr, c_name) == 1i32
+    }
+}
+
+/// Find the best enrolled speaker above `threshold`, or `.None`.
+pub fn SpeakerEmbeddingManager.search(
+    mgr: SpeakerEmbeddingManager,
+    embedding: [f32],
+    threshold: f32,
+) -> Option<str> needs { Native } fails { Error } {
+    let dim: i32 = mgr.dim()
+    if dim <= 0i32 || embedding.len != dim.to_u64() ||
+        !std.f32.is_finite(threshold) {
+        fail Error.InvalidArgument
+    }
+    let maybe: Option<std.ffi.CStr> = Native.speaker_manager_search(
+        mgr,
+        embedding,
+        threshold,
+    )
+    let c: std.ffi.CStr = match maybe {
+        .Some(c) => c,
+        .None => return .None,
+    }
+    defer Native.speaker_manager_free_search(c)
+    .Some(try {
+        c.to_str()?
+    } catch {
+        std.Malformed { .. } => fail Error.InvalidUtf8,
+    })
+}
+
+/// Return up to `n` enrolled speakers above `threshold`, best first.
+pub fn SpeakerEmbeddingManager.best_matches(
+    mgr: SpeakerEmbeddingManager,
+    embedding: [f32],
+    threshold: f32,
+    n: i32,
+) -> Vec<SpeakerMatch> needs { Native } fails { Error } {
+    let dim: i32 = mgr.dim()
+    if dim <= 0i32 || embedding.len != dim.to_u64() ||
+        !std.f32.is_finite(threshold) || n <= 0i32 {
+        fail Error.InvalidArgument
+    }
+    let count: u64 = 0u64
+    let maybe: Option<RawBestMatchesHandle> =
+        Native.speaker_manager_best_matches(
+            mgr,
+            embedding,
+            threshold,
+            n,
+            mut count,
+        )
+    let r: RawBestMatchesHandle = match maybe {
+        .Some(h) => h,
+        .None => return Vec.new(),
+    }
+    let out: Vec<SpeakerMatch> = Vec.with_capacity(count)
+    let bad: bool = false
+    let i: u64 = 0u64
+    while i < count {
+        let score: f32 = 0.0f32
+        match Native.speaker_best_matches_get(r, i, mut score) {
+            .Some(c) => {
+                let name: str = try {
+                    c.to_str()?
+                } catch {
+                    std.Malformed { .. } => {
+                        bad = true
+                        ""
+                    },
+                }
+                if !bad {
+                    out.push(SpeakerMatch { name: name, score: score })
+                }
+            },
+            .None => {
+                bad = true
+            },
+        }
+        i += 1u64
+    }
+    Native.speaker_manager_free_best_matches(r)
+    let RawBestMatchesHandle { raw } = r
+    let _ = raw
+    if bad {
+        fail Error.InvalidUtf8
+    }
+    out
+}
+
+/// Whether `embedding` matches the enrolled speaker `name`.
+pub fn SpeakerEmbeddingManager.verify(
+    mgr: SpeakerEmbeddingManager,
+    name: str,
+    embedding: [f32],
+    threshold: f32,
+) -> bool needs { Native } fails { Error } {
+    let dim: i32 = mgr.dim()
+    if dim <= 0i32 || embedding.len != dim.to_u64() ||
+        !std.f32.is_finite(threshold) {
+        fail Error.InvalidArgument
+    }
+    provide { std.mem.Arena } {
+        let c_name: std.ffi.CStr = to_cstr(name)?
+        Native.speaker_manager_verify(
+            mgr,
+            c_name,
+            embedding,
+            threshold,
+        ) == 1i32
+    }
+}
+
+/// Return all enrolled speaker names.
+pub fn SpeakerEmbeddingManager.all_speakers(
+    mgr: SpeakerEmbeddingManager,
+) -> Vec<str> needs { Native } fails { Error } {
+    let count: u64 = 0u64
+    let names: RawSpeakerNamesHandle =
+        match Native.speaker_manager_all_speakers(mgr, mut count) {
+            .Some(h) => h,
+            .None => fail Error.NullPointer,
+        }
+    let out: Vec<str> = Vec.with_capacity(count)
+    let bad: bool = false
+    let i: u64 = 0u64
+    while i < count {
+        match Native.speaker_all_speakers_get(names, i, count) {
+            .Some(c) => {
+                let name: str = try {
+                    c.to_str()?
+                } catch {
+                    std.Malformed { .. } => {
+                        bad = true
+                        ""
+                    },
+                }
+                if !bad {
+                    out.push(name)
+                }
+            },
+            .None => {
+                bad = true
+            },
+        }
+        i += 1u64
+    }
+    Native.speaker_manager_free_all_speakers(names)
+    let RawSpeakerNamesHandle { raw } = names
+    let _ = raw
+    if bad {
+        fail Error.InvalidUtf8
+    }
+    out
+}
+
+/// Return a copy of the embedding enrolled for `name`, or `.None`.
+pub fn SpeakerEmbeddingManager.get_embedding(
+    mgr: SpeakerEmbeddingManager,
+    name: str,
+) -> Option<Vec<f32>> needs { Native } fails { Error } {
+    let dim: i32 = mgr.dim()
+    if dim <= 0i32 {
+        fail Error.InvalidArgument
+    }
+    provide { std.mem.Arena } {
+        let c_name: std.ffi.CStr = to_cstr(name)?
+        let n: u64 = dim.to_u64()
+        let out: Vec<f32> = Vec.filled(n, 0.0f32)
+        let rc: i32 = Native.speaker_manager_get_embedding(
+            mgr,
+            c_name,
+            mut out.slice_mut(0u64, n),
+        )
+        if rc < 0i32 {
+            fail Error.InvalidArgument
+        }
+        if rc == 1i32 {
+            .Some(out)
+        } else {
+            .None
+        }
+    }
+}
+
+/// Destroy a manager.
+pub fn SpeakerEmbeddingManager.close(
+    move mgr: SpeakerEmbeddingManager,
+) needs { Native } {
+    Native.destroy_speaker_embedding_manager(mgr)
+    let SpeakerEmbeddingManager { raw } = mgr
+    let _ = raw
+}

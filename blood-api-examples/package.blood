@@ -1,0 +1,6 @@
+Package {
+    name: "blood_api_examples"
+    src: "src"
+    caps: [.Stdio, .Fs, .Env]
+    deps: [Dep { name: "sherpa_onnx", allow_ffi: true }]
+}

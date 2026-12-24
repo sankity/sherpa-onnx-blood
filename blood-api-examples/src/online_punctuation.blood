@@ -1,0 +1,49 @@
+namespace blood_api_examples.online_punctuation
+
+priv fn run() needs { std.sys.Stdio, sherpa_onnx.Native } fails { std.sys.IoError, sherpa_onnx.Error } {
+    let config: sherpa_onnx.OnlinePunctuationConfig =
+        sherpa_onnx.OnlinePunctuationConfig {
+            model: sherpa_onnx.OnlinePunctuationModelConfig {
+                cnn_bilstm: "./sherpa-onnx-online-punct-en-2024-08-06/model.onnx",
+                bpe_vocab: "./sherpa-onnx-online-punct-en-2024-08-06/bpe.vocab",
+            },
+        }
+    let punct: sherpa_onnx.OnlinePunctuation = sherpa_onnx.OnlinePunctuation.create(config)?
+    defer sherpa_onnx.OnlinePunctuation.close(move punct)
+
+    let texts: Vec<str> = Vec.new()
+    texts.push("how are you i am fine thank you")
+    texts.push("the quick brown fox jumps over the lazy dog")
+    for i in 0..texts.len() {
+        let text: str = texts[i]
+        let out: str = punct.add_punctuation(text)?
+        std.sys.Stdio.write_out("Input text: $text\n")?
+        std.sys.Stdio.write_out("Output text: $out\n")?
+        std.sys.Stdio.write_out("----------\n")?
+    }
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    provide { sherpa_onnx.Native } {
+        try {
+            run()?
+            0u8
+        } catch {
+            std.sys.IoError { .. } => {
+                std.sys.Stdio.eprintln("online_punctuation: I/O error")
+                1u8
+            },
+            sherpa_onnx.Error.NullPointer
+            | sherpa_onnx.Error.InvalidArgument
+            | sherpa_onnx.Error.InvalidUtf8
+            | sherpa_onnx.Error.CreateFailed
+            | sherpa_onnx.Error.IoFailed
+            | sherpa_onnx.Error.DecodeFailed
+            | sherpa_onnx.Error.BufferTooSmall
+            | sherpa_onnx.Error.FeatureDisabled => {
+                std.sys.Stdio.eprintln("online_punctuation: punctuation failed")
+                1u8
+            },
+        }
+    }
+}

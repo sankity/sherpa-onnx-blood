@@ -1,0 +1,88 @@
+namespace sherpa_onnx
+
+test "punctuation: raw config layouts match native ABI sizes" {
+    provide { Native } {
+        assert Native.offline_punctuation_config_sizeof() > 0u64
+        assert Native.online_punctuation_config_sizeof() > 0u64
+        assert std.mem.size_of<RawOfflinePunctuationConfig>() == Native.offline_punctuation_config_sizeof()
+        assert std.mem.size_of<RawOnlinePunctuationConfig>() == Native.online_punctuation_config_sizeof()
+    }
+}
+
+test "punctuation: config defaults match the C API defaults" {
+    provide { Native } {
+        assert Native.offline_punctuation_config_sizeof() > 0u64
+        let offline: OfflinePunctuationConfig = OfflinePunctuationConfig {}
+        assert offline.model.ct_transformer == ""
+        assert offline.model.num_threads == 1i32
+        assert !offline.model.debug
+        assert offline.model.provider == "cpu"
+
+        let online: OnlinePunctuationConfig = OnlinePunctuationConfig {}
+        assert online.model.cnn_bilstm == ""
+        assert online.model.bpe_vocab == ""
+        assert online.model.num_threads == 1i32
+        assert !online.model.debug
+        assert online.model.provider == "cpu"
+    }
+}
+
+test "punctuation: empty offline config fails creation" {
+    provide { Native } {
+        let cfg: OfflinePunctuationConfig = OfflinePunctuationConfig {}
+        let err: Error = try {
+            let punct: OfflinePunctuation = OfflinePunctuation.create(cfg)?
+            OfflinePunctuation.close(move punct)
+            Error.NullPointer
+        } catch {
+            e => e,
+        }
+        assert err == Error.CreateFailed
+    }
+}
+
+test "punctuation: empty online config fails creation" {
+    provide { Native } {
+        let cfg: OnlinePunctuationConfig = OnlinePunctuationConfig {}
+        let err: Error = try {
+            let punct: OnlinePunctuation = OnlinePunctuation.create(cfg)?
+            OnlinePunctuation.close(move punct)
+            Error.NullPointer
+        } catch {
+            e => e,
+        }
+        assert err == Error.CreateFailed
+    }
+}
+
+test "punctuation: embedded NUL offline model path fails with InvalidArgument" {
+    provide { Native } {
+        let cfg: OfflinePunctuationConfig = OfflinePunctuationConfig {
+            model: OfflinePunctuationModelConfig { ct_transformer: "bad\0path" },
+        }
+        let err: Error = try {
+            let punct: OfflinePunctuation = OfflinePunctuation.create(cfg)?
+            OfflinePunctuation.close(move punct)
+            Error.NullPointer
+        } catch {
+            e => e,
+        }
+        assert err == Error.InvalidArgument
+    }
+}
+
+test "punctuation: embedded NUL online model path fails with InvalidArgument" {
+    provide { Native } {
+        let cfg: OnlinePunctuationConfig = OnlinePunctuationConfig {
+            model: OnlinePunctuationModelConfig { cnn_bilstm: "bad\0path" },
+        }
+        let err: Error = try {
+            let punct: OnlinePunctuation = OnlinePunctuation.create(cfg)?
+            OnlinePunctuation.close(move punct)
+            Error.NullPointer
+        } catch {
+            e => e,
+        }
+        assert err == Error.InvalidArgument
+    }
+}

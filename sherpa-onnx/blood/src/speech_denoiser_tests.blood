@@ -1,0 +1,94 @@
+namespace sherpa_onnx
+
+test "speech denoiser: raw config layouts match native ABI sizes" {
+    provide { Native } {
+        assert std.mem.size_of<RawOfflineSpeechDenoiserConfig>() == Native.offline_speech_denoiser_config_sizeof()
+        assert std.mem.size_of<RawOnlineSpeechDenoiserConfig>() == Native.online_speech_denoiser_config_sizeof()
+    }
+}
+
+test "speech denoiser: config defaults match the C API defaults" {
+    provide { Native } {
+        assert Native.offline_speech_denoiser_config_sizeof() > 0u64
+        let cfg: OfflineSpeechDenoiserConfig = OfflineSpeechDenoiserConfig {}
+        assert cfg.model.gtcrn.model == ""
+        assert cfg.model.num_threads == 1i32
+        assert !cfg.model.debug
+        assert cfg.model.provider == "cpu"
+        assert cfg.model.dpdfnet.model == ""
+        assert cfg.model.dpdfnet.attenuation_limit_db == 0.0f32
+        assert cfg.model.voxlock.enroll_model == ""
+        assert cfg.model.voxlock.chunk_model == ""
+        assert cfg.model.voxlock.voice_sample == ""
+
+        let online: OnlineSpeechDenoiserConfig = OnlineSpeechDenoiserConfig {}
+        assert online.model.num_threads == 1i32
+        assert !online.model.debug
+        assert online.model.provider == "cpu"
+        assert online.model.gtcrn.model == ""
+    }
+}
+
+test "speech denoiser: empty offline config fails creation" {
+    provide { Native } {
+        let cfg: OfflineSpeechDenoiserConfig = OfflineSpeechDenoiserConfig {}
+        let err: Error = try {
+            let sd: OfflineSpeechDenoiser = OfflineSpeechDenoiser.create(cfg)?
+            OfflineSpeechDenoiser.close(move sd)
+            Error.NullPointer
+        } catch {
+            e => e,
+        }
+        assert err == Error.CreateFailed
+    }
+}
+
+test "speech denoiser: empty online config fails creation" {
+    provide { Native } {
+        let cfg: OnlineSpeechDenoiserConfig = OnlineSpeechDenoiserConfig {}
+        let err: Error = try {
+            let sd: OnlineSpeechDenoiser = OnlineSpeechDenoiser.create(cfg)?
+            OnlineSpeechDenoiser.close(move sd)
+            Error.NullPointer
+        } catch {
+            e => e,
+        }
+        assert err == Error.CreateFailed
+    }
+}
+
+test "speech denoiser: embedded NUL offline model path fails with InvalidArgument" {
+    provide { Native } {
+        let cfg: OfflineSpeechDenoiserConfig = OfflineSpeechDenoiserConfig {
+            model: OfflineSpeechDenoiserModelConfig {
+                gtcrn: OfflineSpeechDenoiserGtcrnModelConfig { model: "bad\0path" },
+            },
+        }
+        let err: Error = try {
+            let sd: OfflineSpeechDenoiser = OfflineSpeechDenoiser.create(cfg)?
+            OfflineSpeechDenoiser.close(move sd)
+            Error.NullPointer
+        } catch {
+            e => e,
+        }
+        assert err == Error.InvalidArgument
+    }
+}
+
+test "speech denoiser: embedded NUL online model path fails with InvalidArgument" {
+    provide { Native } {
+        let cfg: OnlineSpeechDenoiserConfig = OnlineSpeechDenoiserConfig {
+            model: OfflineSpeechDenoiserModelConfig {
+                gtcrn: OfflineSpeechDenoiserGtcrnModelConfig { model: "bad\0path" },
+            },
+        }
+        let err: Error = try {
+            let sd: OnlineSpeechDenoiser = OnlineSpeechDenoiser.create(cfg)?
+            OnlineSpeechDenoiser.close(move sd)
+            Error.NullPointer
+        } catch {
+            e => e,
+        }
+        assert err == Error.InvalidArgument
+    }
+}

@@ -1,0 +1,94 @@
+namespace sherpa_onnx
+
+/// Whisper model configuration used by spoken language identification.
+pub struct SpokenLanguageIdentificationWhisperConfig {
+    pub encoder: str = ""
+    pub decoder: str = ""
+    pub tail_paddings: i32 = -1i32
+}
+
+/// Configuration for spoken language identification.
+pub struct SpokenLanguageIdentificationConfig {
+    pub whisper: SpokenLanguageIdentificationWhisperConfig = SpokenLanguageIdentificationWhisperConfig {}
+    pub num_threads: i32 = 1i32
+    pub debug: bool = false
+    pub provider: str = "cpu"
+}
+
+/// Spoken language identifier.
+@repr(transparent)
+pub linear struct SpokenLanguageIdentification {
+    priv raw: u64,
+}
+
+/// Create a spoken language identifier from `config`.
+pub fn SpokenLanguageIdentification.create(
+    config: SpokenLanguageIdentificationConfig,
+) -> SpokenLanguageIdentification needs { Native } fails { Error } {
+    provide { std.mem.Arena } {
+        let raw: RawSpokenLanguageIdentificationConfig =
+            RawSpokenLanguageIdentificationConfig {
+                whisper: RawSpokenLanguageIdentificationWhisperConfig {
+                    encoder: to_cstr_ptr(config.whisper.encoder)?,
+                    decoder: to_cstr_ptr(config.whisper.decoder)?,
+                    tail_paddings: config.whisper.tail_paddings,
+                },
+                num_threads: config.num_threads,
+                debug: if config.debug { 1i32 } else { 0i32 },
+                provider: to_cstr_ptr(config.provider)?,
+            }
+        match Native.create_slid(raw) {
+            .Some(s) => s,
+            .None => fail Error.CreateFailed,
+        }
+    }
+}
+
+/// Create one empty offline stream for the identifier.
+pub fn SpokenLanguageIdentification.create_stream(
+    slid: SpokenLanguageIdentification,
+) -> OfflineStream needs { Native } fails { Error } {
+    match Native.slid_create_stream(slid) {
+        .Some(s) => s,
+        .None => fail Error.CreateFailed,
+    }
+}
+
+/// Run language identification on a stream.
+pub fn SpokenLanguageIdentification.compute(
+    slid: SpokenLanguageIdentification,
+    stream: OfflineStream,
+) -> str needs { Native } fails { Error } {
+    let r: RawSlidResultHandle = match Native.slid_compute(slid, stream) {
+        .Some(r) => r,
+        .None => fail Error.DecodeFailed,
+    }
+    let lang: Option<std.ffi.CStr> = Native.slid_result_lang(r)
+    let decoded: Option<str> = match lang {
+        .Some(c) => try {
+            .Some(c.to_str()?)
+        } catch {
+            std.Malformed { .. } => .None,
+        },
+        .None => .None,
+    }
+    Native.destroy_slid_result(r)
+    let RawSlidResultHandle { raw } = r
+    let _ = raw
+    match lang {
+        .None => fail Error.DecodeFailed,
+        .Some(_) => match decoded {
+            .Some(s) => s,
+            .None => fail Error.InvalidUtf8,
+        },
+    }
+}
+
+/// Destroy a spoken language identifier.
+pub fn SpokenLanguageIdentification.close(
+    move slid: SpokenLanguageIdentification,
+) needs { Native } {
+    Native.destroy_slid(slid)
+    let SpokenLanguageIdentification { raw } = slid
+    let _ = raw
+}

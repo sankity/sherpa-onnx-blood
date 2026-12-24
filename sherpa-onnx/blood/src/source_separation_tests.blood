@@ -1,0 +1,117 @@
+namespace sherpa_onnx
+
+test "source separation: raw config layouts match the native ABI sizes" {
+    provide { Native } {
+        assert Native.source_separation_config_sizeof() > 0u64
+        assert std.mem.size_of<RawOfflineSourceSeparationConfig>() ==
+            Native.source_separation_config_sizeof()
+        assert std.mem.size_of<RawSourceSeparationMeta>() == 8u64
+    }
+}
+
+test "source separation: config defaults match the C API defaults" {
+    provide { Native } {
+        assert Native.source_separation_config_sizeof() > 0u64
+        let cfg: OfflineSourceSeparationConfig = OfflineSourceSeparationConfig {}
+        assert cfg.model.spleeter.vocals == ""
+        assert cfg.model.spleeter.accompaniment == ""
+        assert cfg.model.uvr.model == ""
+        assert cfg.model.num_threads == 1i32
+        assert !cfg.model.debug
+        assert cfg.model.provider == "cpu"
+    }
+}
+
+priv fn flatten_error(channels: Vec<Vec<f32>>, sample_rate: i32) -> Error {
+    try {
+        let _ = flatten_channels(channels, sample_rate)?
+        Error.NullPointer
+    } catch {
+        e => e,
+    }
+}
+
+test "source separation: flatten_channels rejects bad input" {
+    provide { Native } {
+        assert Native.source_separation_config_sizeof() > 0u64
+        let empty: Vec<Vec<f32>> = Vec.new()
+        assert flatten_error(empty, 16000i32) == Error.InvalidArgument
+
+        let empty_inner: Vec<Vec<f32>> = Vec.new()
+        empty_inner.push(Vec.new())
+        assert flatten_error(empty_inner, 16000i32) == Error.InvalidArgument
+
+        let a: Vec<f32> = Vec.filled(3u64, 0.0f32)
+        let b: Vec<f32> = Vec.filled(2u64, 0.0f32)
+        let mismatched: Vec<Vec<f32>> = Vec.new()
+        mismatched.push(a)
+        mismatched.push(b)
+        assert flatten_error(mismatched, 16000i32) == Error.InvalidArgument
+
+        let ok: Vec<Vec<f32>> = Vec.new()
+        ok.push(Vec.filled(2u64, 0.0f32))
+        assert flatten_error(ok, 0i32) == Error.InvalidArgument
+    }
+}
+
+test "source separation: flatten_channels interleaves stereo channels" {
+    provide { Native } {
+        assert Native.source_separation_config_sizeof() > 0u64
+        let left: Vec<f32> = Vec.new()
+        left.push(1.0f32)
+        left.push(2.0f32)
+        let right: Vec<f32> = Vec.new()
+        right.push(3.0f32)
+        right.push(4.0f32)
+        let channels: Vec<Vec<f32>> = Vec.new()
+        channels.push(left)
+        channels.push(right)
+
+        let (flat, nc, ns) = flatten_channels(channels, 16000i32)?
+        assert nc == 2i32
+        assert ns == 2i32
+        assert flat.len() == 4u64
+        assert flat[0] == 1.0f32
+        assert flat[1] == 2.0f32
+        assert flat[2] == 3.0f32
+        assert flat[3] == 4.0f32
+    }
+}
+
+test "source separation: empty config fails creation" {
+    provide { Native } {
+        let cfg: OfflineSourceSeparationConfig =
+            OfflineSourceSeparationConfig {}
+        let err: Error = try {
+            let ss: OfflineSourceSeparation =
+                OfflineSourceSeparation.create(cfg)?
+            OfflineSourceSeparation.close(move ss)
+            Error.NullPointer
+        } catch {
+            e => e,
+        }
+        assert err == Error.CreateFailed
+    }
+}
+
+test "source separation: embedded NUL model path fails with InvalidArgument" {
+    provide { Native } {
+        let cfg: OfflineSourceSeparationConfig =
+            OfflineSourceSeparationConfig {
+                model: OfflineSourceSeparationModelConfig {
+                    spleeter: OfflineSourceSeparationSpleeterModelConfig {
+                        vocals: "bad\0path",
+                    },
+                },
+            }
+        let err: Error = try {
+            let ss: OfflineSourceSeparation =
+                OfflineSourceSeparation.create(cfg)?
+            OfflineSourceSeparation.close(move ss)
+            Error.NullPointer
+        } catch {
+            e => e,
+        }
+        assert err == Error.InvalidArgument
+    }
+}

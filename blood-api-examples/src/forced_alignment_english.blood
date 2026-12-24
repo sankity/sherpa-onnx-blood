@@ -1,0 +1,79 @@
+namespace blood_api_examples.forced_alignment_english
+
+priv fn run() needs { std.sys.Stdio, sherpa_onnx.Native } fails { std.sys.IoError, sherpa_onnx.Error } {
+    let model_dir: str = "./english-mfa-v3.1.0"
+    let wave: sherpa_onnx.Wave = sherpa_onnx.read_wave("$model_dir/en.wav")?
+
+    let config: sherpa_onnx.ForcedAlignerConfig =
+        sherpa_onnx.ForcedAlignerConfig {
+            model_dir: model_dir,
+            lexicon: "$model_dir/lexicon.txt",
+        }
+    let aligner: sherpa_onnx.ForcedAligner = sherpa_onnx.ForcedAligner.create(config)?
+    defer sherpa_onnx.ForcedAligner.close(move aligner)
+
+    let stream: sherpa_onnx.OfflineStream = aligner.create_stream()?
+    defer sherpa_onnx.OfflineStream.close(move stream)
+    sherpa_onnx.OfflineStream.accept_waveform(
+        stream,
+        wave.sample_rate,
+        wave.samples.view_of(),
+    )?
+
+    let text: str = "ask not what your country can do for you, ask what you can do for your country."
+    let result: sherpa_onnx.ForcedAlignmentResult = aligner.compute(stream, text)?
+
+    std.sys.Stdio.write_out("duration: ${result.duration}\n")?
+    if result.textgrid.is_empty() ||
+        !result.textgrid.contains("name = \"phones\"") ||
+        !result.textgrid.contains("name = \"words\"") {
+        fail sherpa_onnx.Error.InvalidArgument
+    }
+
+    for tier in result.tiers {
+        std.sys.Stdio.write_out(
+            "tier: ${tier.name} (${tier.intervals.len()} intervals)\n",
+        )?
+        if tier.name == "words" {
+            let count: u64 = 0u64
+            for iv in tier.intervals {
+                if count < 5u64 {
+                    let label: str = if iv.text.is_empty() {
+                        "<silence>"
+                    } else {
+                        iv.text
+                    }
+                    std.sys.Stdio.write_out(
+                        "  word ${iv.start} - ${iv.end}: $label\n",
+                    )?
+                }
+                count += 1u64
+            }
+        }
+    }
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    provide { sherpa_onnx.Native } {
+        try {
+            run()?
+            0u8
+        } catch {
+            std.sys.IoError { .. } => {
+                std.sys.Stdio.eprintln("forced_alignment_english: I/O error")
+                1u8
+            },
+            sherpa_onnx.Error.NullPointer
+            | sherpa_onnx.Error.InvalidArgument
+            | sherpa_onnx.Error.InvalidUtf8
+            | sherpa_onnx.Error.CreateFailed
+            | sherpa_onnx.Error.IoFailed
+            | sherpa_onnx.Error.DecodeFailed
+            | sherpa_onnx.Error.BufferTooSmall
+            | sherpa_onnx.Error.FeatureDisabled => {
+                std.sys.Stdio.eprintln("forced_alignment_english: alignment failed")
+                1u8
+            },
+        }
+    }
+}

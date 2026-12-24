@@ -1,0 +1,173 @@
+namespace sherpa_onnx
+
+/// Top-level configuration for a keyword spotter.
+pub struct KeywordSpotterConfig {
+    pub feat_config: FeatureConfig = FeatureConfig {}
+    pub model_config: OnlineModelConfig = OnlineModelConfig {}
+    pub max_active_paths: i32 = 4i32
+    pub num_trailing_blanks: i32 = 1i32
+    pub keywords_score: f32 = 1.0f32
+    pub keywords_threshold: f32 = 0.25f32
+    pub keywords_file: str = ""
+    pub keywords_buf: str = ""
+}
+
+/// Keyword spotting result returned by `KeywordSpotter.get_result`.
+@derive(std.Json)
+pub struct KeywordResult {
+    pub start_time: f32 = 0.0f32
+    pub keyword: str = ""
+    pub timestamps: Vec<f32> = []
+    pub tokens: Vec<str> = []
+}
+
+/// Streaming keyword spotter.
+@repr(transparent)
+pub linear struct KeywordSpotter {
+    priv raw: u64,
+}
+
+priv fn raw_keyword_spotter_config(
+    cfg: KeywordSpotterConfig,
+) -> RawKeywordSpotterConfig needs { std.mem.Arena } fails { Error } {
+    let keywords_buf_ptr: u64 = if cfg.keywords_buf.is_empty() {
+        0u64
+    } else {
+        to_cstr_ptr(cfg.keywords_buf)?
+    }
+    let keywords_buf_size: i32 = if cfg.keywords_buf.is_empty() {
+        0i32
+    } else {
+        buf_size_i32(cfg.keywords_buf)?
+    }
+    RawKeywordSpotterConfig {
+        feat_config: RawFeatureConfig {
+            sample_rate: cfg.feat_config.sample_rate,
+            feature_dim: cfg.feat_config.feature_dim,
+        },
+        model_config: raw_online_model_config(cfg.model_config)?,
+        max_active_paths: cfg.max_active_paths,
+        num_trailing_blanks: cfg.num_trailing_blanks,
+        keywords_score: cfg.keywords_score,
+        keywords_threshold: cfg.keywords_threshold,
+        keywords_file: to_cstr_ptr(cfg.keywords_file)?,
+        keywords_buf: keywords_buf_ptr,
+        keywords_buf_size: keywords_buf_size,
+    }
+}
+
+/// Create a keyword spotter from `config`.
+pub fn KeywordSpotter.create(
+    config: KeywordSpotterConfig,
+) -> KeywordSpotter needs { Native } fails { Error } {
+    provide { std.mem.Arena } {
+        let raw: RawKeywordSpotterConfig = raw_keyword_spotter_config(config)?
+        match Native.create_keyword_spotter(raw) {
+            .Some(k) => k,
+            .None => fail Error.CreateFailed,
+        }
+    }
+}
+
+/// Create a stream using the spotter's built-in keyword list.
+pub fn KeywordSpotter.create_stream(
+    kws: KeywordSpotter,
+) -> OnlineStream needs { Native } fails { Error } {
+    match Native.create_keyword_stream(kws) {
+        .Some(s) => s,
+        .None => fail Error.CreateFailed,
+    }
+}
+
+/// Create a stream with extra or replacement keywords.
+pub fn KeywordSpotter.create_stream_with_keywords(
+    kws: KeywordSpotter,
+    keywords: str,
+) -> OnlineStream needs { Native } fails { Error } {
+    provide { std.mem.Arena } {
+        let c_keywords: std.ffi.CStr = to_cstr(keywords)?
+        match Native.create_keyword_stream_with_keywords(kws, c_keywords) {
+            .Some(s) => s,
+            .None => fail Error.CreateFailed,
+        }
+    }
+}
+
+/// Whether a keyword stream has enough audio to decode one step.
+pub fn KeywordSpotter.is_ready(
+    kws: KeywordSpotter,
+    stream: OnlineStream,
+) -> bool needs { Native } {
+    Native.is_keyword_stream_ready(kws, stream) != 0i32
+}
+
+/// Decode one step of a keyword stream.
+pub fn KeywordSpotter.decode(
+    kws: KeywordSpotter,
+    stream: OnlineStream,
+) needs { Native } {
+    Native.decode_keyword_stream(kws, stream)
+}
+
+/// Decode multiple keyword streams in one batch call.
+pub fn KeywordSpotter.decode_multiple(
+    kws: KeywordSpotter,
+    streams: [OnlineStream],
+) needs { Native } fails { Error } {
+    if streams.len > std.i32.MAX.to_u64() {
+        fail Error.InvalidArgument
+    }
+    let handles: Vec<u64> = Vec.with_capacity(streams.len)
+    for s in streams {
+        handles.push(s.raw)
+    }
+    let rc: i32 = Native.decode_multiple_keyword_streams(kws, handles.view_of())
+    if rc != 1i32 {
+        fail Error.InvalidArgument
+    }
+}
+
+/// Reset a keyword stream after a detection.
+pub fn KeywordSpotter.reset(
+    kws: KeywordSpotter,
+    stream: OnlineStream,
+) needs { Native } {
+    Native.reset_keyword_stream(kws, stream)
+}
+
+/// Return the raw JSON keyword result for a stream.
+pub fn KeywordSpotter.get_result_json(
+    kws: KeywordSpotter,
+    stream: OnlineStream,
+) -> str needs { Native } fails { Error } {
+    let c_json: std.ffi.CStr = match Native.get_keyword_result_as_json(kws, stream) {
+        .Some(c) => c,
+        .None => fail Error.NullPointer,
+    }
+    defer Native.free_keyword_result_json(c_json)
+    try {
+        c_json.to_str()?
+    } catch {
+        std.Malformed { .. } => fail Error.InvalidUtf8,
+    }
+}
+
+/// Decode and return the current keyword result for a stream.
+pub fn KeywordSpotter.get_result(
+    kws: KeywordSpotter,
+    stream: OnlineStream,
+) -> KeywordResult needs { Native } fails { Error } {
+    let json: str = kws.get_result_json(stream)?
+    try {
+        std.json.decode<KeywordResult>(json)?
+    } catch {
+        std.json.Bad { .. } => fail Error.DecodeFailed,
+    }
+}
+
+/// Destroy a keyword spotter.
+pub fn KeywordSpotter.close(move kws: KeywordSpotter) needs { Native } {
+    Native.destroy_keyword_spotter(kws)
+    let KeywordSpotter { raw } = kws
+    let _ = raw
+}

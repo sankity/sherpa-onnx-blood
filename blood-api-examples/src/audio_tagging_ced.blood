@@ -1,0 +1,50 @@
+namespace blood_api_examples.audio_tagging_ced
+
+priv fn run() needs { std.sys.Stdio, sherpa_onnx.Native } fails { std.sys.IoError, sherpa_onnx.Error } {
+    let wave: sherpa_onnx.Wave = sherpa_onnx.read_wave(
+        "./sherpa-onnx-ced-mini-audio-tagging-2024-04-19/test_wavs/6.wav",
+    )?
+    let config: sherpa_onnx.AudioTaggingConfig = sherpa_onnx.AudioTaggingConfig {
+        model: sherpa_onnx.AudioTaggingModelConfig {
+            ced: "./sherpa-onnx-ced-mini-audio-tagging-2024-04-19/model.int8.onnx",
+        },
+        labels: "./sherpa-onnx-ced-mini-audio-tagging-2024-04-19/class_labels_indices.csv",
+        top_k: 5i32,
+    }
+    let tagger: sherpa_onnx.AudioTagging = sherpa_onnx.AudioTagging.create(config)?
+    defer sherpa_onnx.AudioTagging.close(move tagger)
+    let stream: sherpa_onnx.OfflineStream = tagger.create_stream()?
+    defer sherpa_onnx.OfflineStream.close(move stream)
+    stream.accept_waveform(wave.sample_rate, wave.samples.view_of())?
+    let events: Vec<sherpa_onnx.AudioEvent> = tagger.compute(stream, 5i32)?
+    for i in 0..events.len() {
+        std.sys.Stdio.write_out(
+            "$i: {name: ${events[i].name}, index: ${events[i].index}, prob: ${events[i].prob}}\n",
+        )?
+    }
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    provide { sherpa_onnx.Native } {
+        try {
+            run()?
+            0u8
+        } catch {
+            std.sys.IoError { .. } => {
+                std.sys.Stdio.eprintln("audio_tagging_ced: I/O error")
+                1u8
+            },
+            sherpa_onnx.Error.NullPointer
+            | sherpa_onnx.Error.InvalidArgument
+            | sherpa_onnx.Error.InvalidUtf8
+            | sherpa_onnx.Error.CreateFailed
+            | sherpa_onnx.Error.IoFailed
+            | sherpa_onnx.Error.DecodeFailed
+            | sherpa_onnx.Error.BufferTooSmall
+            | sherpa_onnx.Error.FeatureDisabled => {
+                std.sys.Stdio.eprintln("audio_tagging_ced: tagging failed")
+                1u8
+            },
+        }
+    }
+}

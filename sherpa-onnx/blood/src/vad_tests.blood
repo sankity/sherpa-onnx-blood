@@ -1,0 +1,97 @@
+namespace sherpa_onnx
+
+test "vad: raw config layout matches native ABI sizes" {
+    provide { Native } {
+        assert std.mem.size_of<RawVadModelConfig>() == Native.vad_config_sizeof()
+        assert std.mem.size_of<RawSpeechSegmentMeta>() == 16u64
+    }
+}
+
+test "vad: config defaults match the C API defaults" {
+    provide { Native } {
+        assert Native.vad_config_sizeof() > 0u64
+        let cfg: VadModelConfig = VadModelConfig {}
+        assert cfg.silero_vad.model == ""
+        assert cfg.silero_vad.threshold == 0.5f32
+        assert cfg.silero_vad.min_silence_duration == 0.5f32
+        assert cfg.silero_vad.min_speech_duration == 0.25f32
+        assert cfg.silero_vad.window_size == 512i32
+        assert cfg.silero_vad.max_speech_duration == 20.0f32
+
+        assert cfg.sample_rate == 16000i32
+        assert cfg.num_threads == 1i32
+        assert cfg.provider == "cpu"
+        assert !cfg.debug
+
+        assert cfg.ten_vad.model == ""
+        assert cfg.ten_vad.threshold == 0.5f32
+        assert cfg.ten_vad.min_silence_duration == 0.5f32
+        assert cfg.ten_vad.min_speech_duration == 0.25f32
+        assert cfg.ten_vad.window_size == 256i32
+        assert cfg.ten_vad.max_speech_duration == 20.0f32
+
+    }
+}
+
+test "vad: invalid buffer size fails with InvalidArgument" {
+    provide { Native } {
+        let cfg: VadModelConfig = VadModelConfig {}
+
+        let zero_err: Error = try {
+            let v: VoiceActivityDetector = VoiceActivityDetector.create(cfg, 0.0f32)?
+            VoiceActivityDetector.close(move v)
+            Error.NullPointer
+        } catch {
+            e => e,
+        }
+        assert zero_err == Error.InvalidArgument
+
+        let neg_err: Error = try {
+            let v: VoiceActivityDetector = VoiceActivityDetector.create(cfg, -1.0f32)?
+            VoiceActivityDetector.close(move v)
+            Error.NullPointer
+        } catch {
+            e => e,
+        }
+        assert neg_err == Error.InvalidArgument
+
+        let nan_err: Error = try {
+            let v: VoiceActivityDetector = VoiceActivityDetector.create(cfg, std.f32.NAN)?
+            VoiceActivityDetector.close(move v)
+            Error.NullPointer
+        } catch {
+            e => e,
+        }
+        assert nan_err == Error.InvalidArgument
+    }
+}
+
+test "vad: embedded NUL model path fails with InvalidArgument" {
+    provide { Native } {
+        let cfg: VadModelConfig = VadModelConfig {
+            silero_vad: SileroVadModelConfig { model: "bad\0path" },
+        }
+        let err: Error = try {
+            let v: VoiceActivityDetector = VoiceActivityDetector.create(cfg, 30.0f32)?
+            VoiceActivityDetector.close(move v)
+            Error.NullPointer
+        } catch {
+            e => e,
+        }
+        assert err == Error.InvalidArgument
+    }
+}
+
+test "vad: empty config fails detector creation" {
+    provide { Native } {
+        let cfg: VadModelConfig = VadModelConfig {}
+        let err: Error = try {
+            let v: VoiceActivityDetector = VoiceActivityDetector.create(cfg, 30.0f32)?
+            VoiceActivityDetector.close(move v)
+            Error.NullPointer
+        } catch {
+            e => e,
+        }
+        assert err == Error.CreateFailed
+    }
+}

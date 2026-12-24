@@ -1,0 +1,52 @@
+namespace sherpa_onnx
+
+test "audio tagging: raw config layout matches native ABI size" {
+    provide { Native } {
+        assert Native.audio_tagging_config_sizeof() > 0u64
+        assert std.mem.size_of<RawAudioTaggingConfig>() == Native.audio_tagging_config_sizeof()
+    }
+}
+
+test "audio tagging: config defaults match the C API defaults" {
+    provide { Native } {
+        assert Native.audio_tagging_config_sizeof() > 0u64
+        let cfg: AudioTaggingConfig = AudioTaggingConfig {}
+        assert cfg.model.zipformer.model == ""
+        assert cfg.model.ced == ""
+        assert cfg.model.num_threads == 1i32
+        assert !cfg.model.debug
+        assert cfg.model.provider == "cpu"
+        assert cfg.labels == ""
+        assert cfg.top_k == 5i32
+    }
+}
+
+test "audio tagging: empty config fails creation" {
+    provide { Native } {
+        let cfg: AudioTaggingConfig = AudioTaggingConfig {}
+        let err: Error = try {
+            let tagger: AudioTagging = AudioTagging.create(cfg)?
+            AudioTagging.close(move tagger)
+            Error.NullPointer
+        } catch {
+            e => e,
+        }
+        assert err == Error.CreateFailed
+    }
+}
+
+test "audio tagging: embedded NUL model path fails with InvalidArgument" {
+    provide { Native } {
+        let cfg: AudioTaggingConfig = AudioTaggingConfig {
+            model: AudioTaggingModelConfig { ced: "bad\0path" },
+        }
+        let err: Error = try {
+            let tagger: AudioTagging = AudioTagging.create(cfg)?
+            AudioTagging.close(move tagger)
+            Error.NullPointer
+        } catch {
+            e => e,
+        }
+        assert err == Error.InvalidArgument
+    }
+}

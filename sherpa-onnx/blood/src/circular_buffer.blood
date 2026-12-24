@@ -1,0 +1,84 @@
+namespace sherpa_onnx
+
+/// Circular sample buffer used by streaming audio helpers.
+@repr(transparent)
+pub linear struct CircularBuffer {
+    priv raw: u64,
+}
+
+/// Create a circular buffer holding up to `capacity` samples.
+pub fn CircularBuffer.create(capacity: i32) -> CircularBuffer needs { Native } fails { Error } {
+    if capacity <= 0i32 {
+        fail Error.InvalidArgument
+    }
+    match Native.create_circular_buffer(capacity) {
+        .Some(buf) => buf,
+        .None => fail Error.CreateFailed,
+    }
+}
+
+/// Append samples to the tail of the buffer.
+pub fn CircularBuffer.push(
+    buf: CircularBuffer,
+    samples: [f32],
+) needs { Native } fails { Error } {
+    if samples.len > std.i32.MAX.to_u64() {
+        fail Error.InvalidArgument
+    }
+    if samples.len == 0u64 {
+        return
+    }
+    Native.circular_buffer_push(buf, samples, samples.len.to_i32())
+}
+
+/// Copy `n` samples starting at absolute index `start_index`.
+pub fn CircularBuffer.get(
+    buf: CircularBuffer,
+    start_index: i64,
+    n: i32,
+) -> Vec<f32> needs { Native } fails { Error } {
+    if n < 0i32 {
+        fail Error.InvalidArgument
+    }
+    let n_u64: u64 = n.to_u64()
+    let out: Vec<f32> = Vec.filled(n_u64, 0.0f32)
+    let rc: i32 = Native.cbuf_get(
+        buf,
+        start_index,
+        n,
+        mut out.slice_mut(0, n_u64),
+    )
+    if rc != 1i32 {
+        fail Error.InvalidArgument
+    }
+    out
+}
+
+/// Drop up to `n` samples from the front of the buffer.
+pub fn CircularBuffer.pop(buf: CircularBuffer, n: i32) needs { Native } {
+    if n > 0i32 {
+        Native.circular_buffer_pop(buf, n)
+    }
+}
+
+/// Return the number of samples currently stored.
+pub fn CircularBuffer.size(buf: CircularBuffer) -> i32 needs { Native } {
+    Native.circular_buffer_size(buf)
+}
+
+/// Return the current absolute head index.
+pub fn CircularBuffer.head(buf: CircularBuffer) -> i64 needs { Native } {
+    Native.circular_buffer_head(buf)
+}
+
+/// Clear the buffer and reset its head index.
+pub fn CircularBuffer.reset(buf: CircularBuffer) needs { Native } {
+    Native.circular_buffer_reset(buf)
+}
+
+/// Destroy the circular buffer.
+pub fn CircularBuffer.close(move buf: CircularBuffer) needs { Native } {
+    Native.destroy_circular_buffer(buf)
+    let CircularBuffer { raw } = buf
+    let _ = raw
+}

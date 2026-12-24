@@ -1,0 +1,122 @@
+namespace sherpa_onnx
+
+test "offline: raw config layout matches native ABI sizes" {
+    provide { Native } {
+        assert std.mem.size_of<RawOfflineRecognizerConfig>() == Native.offline_config_sizeof()
+        assert std.mem.size_of<RawOfflineModelConfig>() == Native.offline_model_config_sizeof()
+    }
+}
+
+test "offline: config defaults match the C API defaults" {
+    provide { Native } {
+        assert Native.offline_config_sizeof() > 0u64
+        let cfg: OfflineRecognizerConfig = OfflineRecognizerConfig {}
+        assert cfg.feat_config.sample_rate == 16000i32
+        assert cfg.feat_config.feature_dim == 80i32
+        assert cfg.model_config.num_threads == 1i32
+        assert !cfg.model_config.debug
+        assert cfg.model_config.provider == "cpu"
+        assert cfg.model_config.modeling_unit == "cjkchar"
+        assert cfg.model_config.whisper.task == "transcribe"
+        assert cfg.model_config.whisper.tail_paddings == -1i32
+        assert !cfg.model_config.whisper.enable_token_timestamps
+        assert !cfg.model_config.whisper.enable_segment_timestamps
+        assert cfg.model_config.canary.use_pnc
+        assert cfg.model_config.cohere_transcribe.use_punct
+        assert cfg.model_config.cohere_transcribe.use_itn
+        assert !cfg.model_config.sense_voice.use_itn
+        assert cfg.model_config.funasr_nano.system_prompt == "You are a helpful assistant."
+        assert cfg.model_config.funasr_nano.user_prompt == "语音转写："
+        assert cfg.model_config.funasr_nano.max_new_tokens == 512i32
+        assert cfg.model_config.funasr_nano.temperature == 1e-6f32
+        assert cfg.model_config.funasr_nano.top_p == 0.8f32
+        assert cfg.model_config.funasr_nano.seed == 42i32
+        assert cfg.model_config.funasr_nano.itn
+        assert cfg.model_config.qwen3_asr.max_total_len == 512i32
+        assert cfg.model_config.qwen3_asr.max_new_tokens == 128i32
+        assert cfg.model_config.qwen3_asr.temperature == 1e-6f32
+        assert cfg.model_config.qwen3_asr.top_p == 0.8f32
+        assert cfg.model_config.qwen3_asr.seed == 42i32
+        assert cfg.lm_config.scale == 1.0f32
+        assert cfg.decoding_method == "greedy_search"
+        assert cfg.max_active_paths == 4i32
+        assert cfg.hotwords_score == 1.5f32
+        assert cfg.blank_penalty == 0.0f32
+        assert cfg.ctc_fst_decoder_config.max_active == 3000i32
+    }
+}
+
+test "offline: result JSON without segment fields decodes with empty defaults" {
+    provide { Native } {
+        assert Native.offline_config_sizeof() > 0u64
+        let json: str = r#"{"lang": "en", "lang_probs": [{"lang": "en", "prob": 0.750000}, {"lang": "zh", "prob": 0.250000}], "emotion": "<NEUTRAL>", "event": "<Speech>", "text": " Hello world", "timestamps": [0.24, 0.40], "durations": [0.08, 0.16], "tokens": [" Hel", "lo", " world"], "ys_log_probs": [-0.010050, -0.693147, -0.250000], "words": [0, 1]}"#
+        let result: OfflineRecognizerResult = std.json.decode<OfflineRecognizerResult>(json)?
+        assert result.text == " Hello world"
+        assert result.tokens.len() == 3u64
+        assert result.tokens[1] == "lo"
+        assert result.timestamps.len() == 2u64
+        assert (result.timestamps[0] - 0.24f32).abs() < 0.001f32
+        assert result.durations.len() == 2u64
+        assert (result.durations[1] - 0.16f32).abs() < 0.001f32
+        assert result.lang == "en"
+        assert result.lang_probs.len() == 2u64
+        assert result.lang_probs[1].lang == "zh"
+        assert (result.lang_probs[1].prob - 0.25f32).abs() < 0.001f32
+        assert result.emotion == "<NEUTRAL>"
+        assert result.event == "<Speech>"
+        assert result.ys_log_probs.len() == 3u64
+        assert (result.ys_log_probs[1] + 0.693147f32).abs() < 0.001f32
+        assert result.words.len() == 2u64
+        assert result.words[1] == 1i32
+        assert result.segment_timestamps.len() == 0u64
+        assert result.segment_durations.len() == 0u64
+        assert result.segment_texts.len() == 0u64
+    }
+}
+
+test "offline: result JSON with segment fields decodes" {
+    provide { Native } {
+        assert Native.offline_config_sizeof() > 0u64
+        let json: str = r#"{"lang": "", "lang_probs": [], "emotion": "", "event": "", "text": "Hi", "timestamps": [], "durations": [], "tokens": [], "ys_log_probs": [], "words": [], "segment_timestamps": [0.00, 1.25], "segment_durations": [1.25, 0.50], "segment_texts": [" Hi", " there"]}"#
+        let result: OfflineRecognizerResult = std.json.decode<OfflineRecognizerResult>(json)?
+        assert result.text == "Hi"
+        assert result.segment_timestamps.len() == 2u64
+        assert (result.segment_timestamps[1] - 1.25f32).abs() < 0.001f32
+        assert result.segment_durations.len() == 2u64
+        assert (result.segment_durations[1] - 0.5f32).abs() < 0.001f32
+        assert result.segment_texts.len() == 2u64
+        assert result.segment_texts[1] == " there"
+    }
+}
+
+test "offline: embedded NUL path fails with InvalidArgument" {
+    provide { Native } {
+        let cfg: OfflineRecognizerConfig = OfflineRecognizerConfig {
+            model_config: OfflineModelConfig {
+                kaldi: KaldiModelConfig { model_dir: "bad\0path" },
+            },
+        }
+        let err: Error = try {
+            let r: OfflineRecognizer = OfflineRecognizer.create(cfg)?
+            OfflineRecognizer.close(move r)
+            Error.NullPointer
+        } catch {
+            e => e,
+        }
+        assert err == Error.InvalidArgument
+    }
+}
+
+test "offline: empty config fails recognizer creation" {
+    provide { Native } {
+        let cfg: OfflineRecognizerConfig = OfflineRecognizerConfig {}
+        let err: Error = try {
+            let r: OfflineRecognizer = OfflineRecognizer.create(cfg)?
+            OfflineRecognizer.close(move r)
+            Error.NullPointer
+        } catch {
+            e => e,
+        }
+        assert err == Error.CreateFailed
+    }
+}
